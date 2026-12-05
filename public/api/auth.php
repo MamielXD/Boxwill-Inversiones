@@ -137,13 +137,19 @@ function seedDemoData($demoUserId) {
         $pdo->prepare("INSERT INTO dividendos (inversion_id, user_id, monto, fecha) VALUES (?, ?, 75000, '2023-06-15')")->execute([$inv1, $demoUserId]);
         $pdo->prepare("INSERT INTO dividendos (inversion_id, user_id, monto, fecha) VALUES (?, ?, 85000, '2023-12-15')")->execute([$inv1, $demoUserId]);
 
-        // Préstamos
-        $pdo->prepare("INSERT INTO prestamos (user_id, prestatario, monto_original, tasa_mensual, num_cuotas, fecha_inicio, estado) VALUES (?, 'Demo Cliente', 2000000, 5, 12, '2023-05-01', 'activo')")->execute([$demoUserId]);
+        // Préstamos y cliente demo
+        $clienteId = null;
+        try {
+            $pdo->prepare("INSERT INTO prestamo_clientes (user_id, nombre, tipo_persona, documento, telefono, cupo_maximo) VALUES (?, 'Demo Cliente', 'natural', '1000123456', '3001234567', 5000000)")->execute([$demoUserId]);
+            $clienteId = $pdo->lastInsertId();
+        } catch (Exception $e) {}
+
+        $pdo->prepare("INSERT INTO prestamos (user_id, cliente_id, prestatario, monto_original, tasa_mensual, num_cuotas, modalidad, periodicidad, linea_credito, tipo_origen, garantia_tipo, fecha_inicio, estado) VALUES (?, ?, 'Demo Cliente', 2000000, 5, 12, 'amortizacion', 'mensual', 'comercial', 'originacion_propia', 'pagare', '2023-05-01', 'activo')")->execute([$demoUserId, $clienteId]);
         $prestamoId = $pdo->lastInsertId();
 
-        // Pagos del préstamo
-        $pdo->prepare("INSERT INTO prestamo_pagos (user_id, prestamo_id, monto, fecha) VALUES (?, ?, 260000, '2023-06-01')")->execute([$demoUserId, $prestamoId]);
-        $pdo->prepare("INSERT INTO prestamo_pagos (user_id, prestamo_id, monto, fecha) VALUES (?, ?, 260000, '2023-07-01')")->execute([$demoUserId, $prestamoId]);
+        // Pagos del préstamo con desglose
+        $pdo->prepare("INSERT INTO prestamo_pagos (user_id, prestamo_id, monto, tipo_pago, monto_capital, monto_interes, fecha) VALUES (?, ?, 225651, 'cuota', 125651, 100000, '2023-06-01')")->execute([$demoUserId, $prestamoId]);
+        $pdo->prepare("INSERT INTO prestamo_pagos (user_id, prestamo_id, monto, tipo_pago, monto_capital, monto_interes, fecha) VALUES (?, ?, 225651, 'cuota', 131933.55, 93717.45, '2023-07-01')")->execute([$demoUserId, $prestamoId]);
 
         // Cuenta (Movimientos)
         $pdo->prepare("INSERT INTO cuenta_movimientos (user_id, tipo, monto, fecha, notas) VALUES (?, 'deposito', 10000000, '2022-01-01', 'Capital Inicial Demo')")->execute([$demoUserId]);
