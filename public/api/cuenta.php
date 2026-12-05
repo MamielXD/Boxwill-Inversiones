@@ -47,15 +47,19 @@ function ensureTables() {
         nombre_banco VARCHAR(100) DEFAULT 'Cuenta Alto Rendimiento',
         tasa_rendimiento DECIMAL(5,2) DEFAULT 8.00,
         porcentaje_salario DECIMAL(5,2) DEFAULT 0.00,
+        tasa_usura_ea DECIMAL(6,2) DEFAULT 29.50,
+        participacion_usuario DECIMAL(5,2) DEFAULT 50.00,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )");
 
     try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN porcentaje_salario DECIMAL(5,2) DEFAULT 0.00"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN tasa_usura_ea DECIMAL(6,2) DEFAULT 29.50"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN participacion_usuario DECIMAL(5,2) DEFAULT 50.00"); } catch (Exception $e) {}
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS cuenta_movimientos (
         id INT AUTO_INCREMENT PRIMARY KEY,
         user_id INT NOT NULL,
-        tipo ENUM('deposito', 'retiro', 'rendimiento', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL,
+        tipo ENUM('deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL,
         monto DECIMAL(12,2) NOT NULL,
         fecha DATE NOT NULL,
         inversion_ref VARCHAR(255) NULL,
@@ -63,7 +67,7 @@ function ensureTables() {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )");
     
-    try { $pdo->exec("ALTER TABLE cuenta_movimientos MODIFY COLUMN tipo ENUM('deposito', 'retiro', 'rendimiento', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_movimientos MODIFY COLUMN tipo ENUM('deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL"); } catch (Exception $e) {}
 }
 
 function getConfig() {
@@ -93,6 +97,8 @@ function updateConfig($data) {
     $nombre = !empty($data['nombre_banco']) ? trim($data['nombre_banco']) : 'Cuenta Alto Rendimiento';
     $tasa = isset($data['tasa_rendimiento']) ? floatval($data['tasa_rendimiento']) : 8.00;
     $salario = isset($data['porcentaje_salario']) ? floatval($data['porcentaje_salario']) : null;
+    $tasaUsura = isset($data['tasa_usura_ea']) ? floatval($data['tasa_usura_ea']) : null;
+    $participacion = isset($data['participacion_usuario']) ? floatval($data['participacion_usuario']) : null;
 
     if ($tasa < 0 || $tasa > 100) {
         http_response_code(400);
@@ -100,13 +106,15 @@ function updateConfig($data) {
         return;
     }
 
-    if ($salario !== null) {
-        $stmt = $pdo->prepare("UPDATE cuenta_config SET nombre_banco = ?, tasa_rendimiento = ?, porcentaje_salario = ? WHERE user_id = ?");
-        $stmt->execute([$nombre, $tasa, $salario, $userId]);
-    } else {
-        $stmt = $pdo->prepare("UPDATE cuenta_config SET nombre_banco = ?, tasa_rendimiento = ? WHERE user_id = ?");
-        $stmt->execute([$nombre, $tasa, $userId]);
-    }
+    $fields = ['nombre_banco = ?', 'tasa_rendimiento = ?'];
+    $params = [$nombre, $tasa];
+    if ($salario !== null) { $fields[] = 'porcentaje_salario = ?'; $params[] = $salario; }
+    if ($tasaUsura !== null) { $fields[] = 'tasa_usura_ea = ?'; $params[] = $tasaUsura; }
+    if ($participacion !== null) { $fields[] = 'participacion_usuario = ?'; $params[] = $participacion; }
+    $params[] = $userId;
+
+    $stmt = $pdo->prepare("UPDATE cuenta_config SET " . implode(', ', $fields) . " WHERE user_id = ?");
+    $stmt->execute($params);
     getConfig();
 }
 
@@ -134,15 +142,16 @@ function getMetrics() {
         }
         $tasa = floatval($cfg['tasa_rendimiento'] ?? 8.00);
 
-        // Balance actual = depósitos + rendimientos - (retiros + gastos + nómina)
+        // Balance actual = depósitos + rendimientos + intereses de préstamos - (retiros + gastos + nómina)
         // ingreso_esperado NO afecta el saldo hasta que se convierta en deposito
         $stmt = $pdo->prepare("
             SELECT
-                SUM(CASE WHEN tipo IN ('deposito','rendimiento') THEN monto ELSE 0 END) -
+                SUM(CASE WHEN tipo IN ('deposito','rendimiento','interes_prestamo') THEN monto ELSE 0 END) -
                 SUM(CASE WHEN tipo IN ('retiro','gasto','nomina') THEN monto ELSE 0 END) as saldo,
                 SUM(CASE WHEN tipo = 'deposito' THEN monto ELSE 0 END) as total_depositos,
                 SUM(CASE WHEN tipo = 'retiro' THEN monto ELSE 0 END) as total_retiros,
                 SUM(CASE WHEN tipo = 'rendimiento' THEN monto ELSE 0 END) as total_rendimientos,
+                SUM(CASE WHEN tipo = 'interes_prestamo' THEN monto ELSE 0 END) as total_interes_prestamos,
                 SUM(CASE WHEN tipo = 'gasto' THEN monto ELSE 0 END) as total_gastos,
                 SUM(CASE WHEN tipo = 'nomina' THEN monto ELSE 0 END) as total_nomina,
                 SUM(CASE WHEN tipo = 'ingreso_esperado' THEN monto ELSE 0 END) as total_esperado
@@ -156,6 +165,7 @@ function getMetrics() {
         $totalDepositos = floatval($row['total_depositos'] ?? 0);
         $totalRetiros = floatval($row['total_retiros'] ?? 0);
         $totalRendimientos = floatval($row['total_rendimientos'] ?? 0);
+        $totalInteresPrestamos = floatval($row['total_interes_prestamos'] ?? 0);
         $totalGastos = floatval($row['total_gastos'] ?? 0);
         $totalNomina = floatval($row['total_nomina'] ?? 0);
         $totalEsperado = floatval($row['total_esperado'] ?? 0);
@@ -170,6 +180,7 @@ function getMetrics() {
             'total_depositos' => $totalDepositos,
             'total_retiros' => $totalRetiros,
             'total_rendimientos' => $totalRendimientos,
+            'total_interes_prestamos' => $totalInteresPrestamos,
             'total_gastos' => $totalGastos,
             'total_nomina' => $totalNomina,
             'total_esperado' => $totalEsperado,
@@ -177,6 +188,8 @@ function getMetrics() {
             'rendimiento_anual_proyectado' => round($rendimientoAnual, 2),
             'tasa_rendimiento' => $tasa,
             'porcentaje_salario' => $porcentaje_salario,
+            'tasa_usura_ea' => floatval($cfg['tasa_usura_ea'] ?? 29.50),
+            'participacion_usuario' => floatval($cfg['participacion_usuario'] ?? 50.00),
             'nombre_banco' => $cfg['nombre_banco'] ?? 'Cuenta Alto Rendimiento',
         ]);
     } catch (Exception $e) {
@@ -189,7 +202,7 @@ function addMovimiento($data) {
     global $pdo;
     $userId = $_SESSION['user_id'];
 
-    $tipos_validos = ['deposito', 'retiro', 'rendimiento', 'gasto', 'nomina', 'ingreso_esperado'];
+    $tipos_validos = ['deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado'];
     if (empty($data['tipo']) || !in_array($data['tipo'], $tipos_validos)) {
         http_response_code(400);
         echo json_encode(['error' => 'Tipo inválido']);
@@ -227,7 +240,7 @@ function updateMovimiento($data) {
         return;
     }
 
-    $tipos_validos = ['deposito', 'retiro', 'rendimiento', 'gasto', 'nomina', 'ingreso_esperado'];
+    $tipos_validos = ['deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado'];
     if (!empty($data['tipo']) && !in_array($data['tipo'], $tipos_validos)) {
         http_response_code(400);
         echo json_encode(['error' => 'Tipo inválido']);

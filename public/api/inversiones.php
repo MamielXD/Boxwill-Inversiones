@@ -126,14 +126,14 @@ function ensureTables() {
     $pdo->exec("CREATE TABLE IF NOT EXISTS cuenta_movimientos (
         id INT AUTO_INCREMENT PRIMARY KEY,
         user_id INT NOT NULL,
-        tipo ENUM('deposito', 'retiro', 'rendimiento', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL,
+        tipo ENUM('deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL,
         monto DECIMAL(12,2) NOT NULL,
         fecha DATE NOT NULL,
         inversion_ref VARCHAR(255) NULL,
         notas TEXT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )");
-    try { $pdo->exec("ALTER TABLE cuenta_movimientos MODIFY COLUMN tipo ENUM('deposito', 'retiro', 'rendimiento', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_movimientos MODIFY COLUMN tipo ENUM('deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL"); } catch (Exception $e) {}
 
     // Módulo de Herramientas/Consumibles
     $pdo->exec("CREATE TABLE IF NOT EXISTS inventario_items (
@@ -309,14 +309,18 @@ function obtenerMetricas() {
         $dividendosMes = floatval($stmtDivMes->fetchColumn() ?? 0);
 
         $stmtRendMes = $pdo->prepare("
-            SELECT SUM(monto) 
+            SELECT
+                SUM(CASE WHEN tipo = 'rendimiento' THEN monto ELSE 0 END) as rendimientos_mes,
+                SUM(CASE WHEN tipo = 'interes_prestamo' THEN monto ELSE 0 END) as interes_prestamos_mes
             FROM cuenta_movimientos 
             WHERE user_id = ? 
-            AND tipo = 'rendimiento'
+            AND tipo IN ('rendimiento', 'interes_prestamo')
             AND DATE_FORMAT(fecha, '%Y-%m') = DATE_FORMAT(CURRENT_DATE, '%Y-%m')
         ");
         $stmtRendMes->execute([$userId]);
-        $rendimientosBancoMes = floatval($stmtRendMes->fetchColumn() ?? 0);
+        $rendMesRow = $stmtRendMes->fetch(PDO::FETCH_ASSOC);
+        $rendimientosBancoMes = floatval($rendMesRow['rendimientos_mes'] ?? 0);
+        $interesPrestamosMes = floatval($rendMesRow['interes_prestamos_mes'] ?? 0);
 
         $stmtGastosMes = $pdo->prepare("
             SELECT COALESCE(SUM(monto), 0) FROM cuenta_movimientos 
@@ -337,7 +341,7 @@ function obtenerMetricas() {
         $stmtNominaMes->execute([$userId]);
         $nominaYaPagadaMes = floatval($stmtNominaMes->fetchColumn() ?? 0);
 
-        $gananciaBrutaMes = $gananciaVentasMes + $dividendosMes + $rendimientosBancoMes;
+        $gananciaBrutaMes = $gananciaVentasMes + $dividendosMes + $rendimientosBancoMes + $interesPrestamosMes;
         $gananciaNetaMes = $gananciaBrutaMes - $gastosMes;
 
         // Distribución Histórica (Incluyendo Gastos Detallados)
@@ -450,6 +454,7 @@ function obtenerMetricas() {
             // Nuevas métricas para nómina mensual e ingresos esperados
             'ganancia_bruta_mes' => $gananciaBrutaMes,
             'ganancia_neta_mes' => $gananciaNetaMes,
+            'interes_prestamos_mes' => $interesPrestamosMes,
             'gastos_mes' => $gastosMes,
             'nomina_ya_pagada_mes' => $nominaYaPagadaMes,
             'total_esperado' => $totalEsperado
@@ -476,7 +481,7 @@ function agregarInversion($data) {
     try {
         $stmtSaldo = $pdo->prepare("
             SELECT
-                SUM(CASE WHEN tipo IN ('deposito','rendimiento') THEN monto ELSE 0 END) -
+                SUM(CASE WHEN tipo IN ('deposito','rendimiento','interes_prestamo') THEN monto ELSE 0 END) -
                 SUM(CASE WHEN tipo IN ('retiro','gasto','nomina') THEN monto ELSE 0 END) as saldo
             FROM cuenta_movimientos
             WHERE user_id = ?

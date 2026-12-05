@@ -19,6 +19,7 @@ const TIPO_META = {
   deposito:         { label: 'Depósito / Entrada',         icon: ArrowUpCircle,   color: 'text-blue-400',    borderColor: 'rgba(59,130,246,0.25)',  bg: 'rgba(59,130,246,0.05)',   sign: '+' },
   retiro:           { label: 'Retiro / Inversión',          icon: ArrowDownCircle, color: 'text-orange-400',  borderColor: 'rgba(234,88,12,0.25)',   bg: 'rgba(234,88,12,0.05)',    sign: '-' },
   rendimiento:      { label: 'Rendimiento / Ganancia',      icon: TrendingUp,      color: 'text-emerald-400', borderColor: 'rgba(16,185,129,0.25)', bg: 'rgba(16,185,129,0.05)',  sign: '+' },
+  interes_prestamo: { label: 'Interés / Mora Préstamo',     icon: TrendingUp,      color: 'text-emerald-400', borderColor: 'rgba(16,185,129,0.25)', bg: 'rgba(16,185,129,0.05)',  sign: '+' },
   gasto:            { label: 'Gasto Op. / General',         icon: ArrowDownCircle, color: 'text-red-400',     borderColor: 'rgba(239,68,68,0.25)',   bg: 'rgba(239,68,68,0.05)',    sign: '-' },
   nomina:           { label: 'Extracción Nómina',           icon: ArrowDownCircle, color: 'text-purple-400',  borderColor: 'rgba(168,85,247,0.25)', bg: 'rgba(168,85,247,0.05)',  sign: '-' },
   ingreso_esperado: { label: 'Ingreso Esperado / En Cobro', icon: Clock,           color: 'text-yellow-400',  borderColor: 'rgba(234,179,8,0.25)',   bg: 'rgba(234,179,8,0.05)',    sign: '~' },
@@ -27,7 +28,7 @@ const TIPO_META = {
 // Color del botón de guardar según tipo
 const SAVE_BG = {
   deposito: '#2563eb', retiro: '#ea580c', gasto: '#dc2626',
-  ingreso_esperado: '#ca8a04', rendimiento: '#059669', nomina: '#7c3aed',
+  ingreso_esperado: '#ca8a04', rendimiento: '#059669', interes_prestamo: '#059669', nomina: '#7c3aed',
 };
 
 export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
