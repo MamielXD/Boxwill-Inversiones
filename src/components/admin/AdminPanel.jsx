@@ -161,7 +161,7 @@ function usePatrimonioData() {
 export default function AdminPanel({ onLogout, userId, initPrefs }) {
   const { rows, metrics, loading, error, addInversion, updateInversion, deleteInversion, fetchInversiones, fetchMetrics } = useInversiones();
   const { items: inventarioItems, fetchItems: fetchInventarioItems } = useInventarioItems();
-  const { data: patrimonioData } = usePatrimonioData();
+  const { data: patrimonioData, fetchPatrimonio } = usePatrimonioData();
   const [showSold, setShowSold] = useState(false);
   const [tasaOportunidad, setTasaOportunidad] = useState(8.0);
   const today = getLocalDateInput();
@@ -399,7 +399,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
               case 'herramientas':
                 return renderSection('herramientas', 'Herramientas e Inventario', <HerramientasSection onSaved={async () => { await fetchInversiones(); await fetchMetrics(); }} />);
               case 'prestamos':
-                return renderSection('prestamos', 'Préstamos', <PrestamosSection />);
+                return renderSection('prestamos', 'Préstamos', <PrestamosSection onChanged={async () => { await fetchPatrimonio(); await fetchMetrics(); }} />);
               case 'ingresar':
                 return renderSection('ingresar',
                   <span className="flex items-center gap-2"><PlusCircle size={14} /> Ingresar Operación / Adquisición</span>,

@@ -1,18 +1,7 @@
-// RefinanciarModal.jsx
 import React, { useState } from 'react';
 import { getLocalDateInput } from '../../utils/localDate';
 import { HandCoins, X, AlertCircle, Check } from 'lucide-react';
-
-const S = {
-    card: { background: 'var(--color-bw-surface)', border: '1px solid var(--color-bw-border)' },
-    raised: { background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border-strong)' },
-    divider: { borderTop: '1px solid var(--color-bw-border)' },
-    input: { background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border-strong)', color: 'var(--color-bw-white)', borderRadius: 0, width: '100%', padding: '0.5rem 0.625rem', fontSize: 'var(--text-bw-sm)' },
-    label: { color: 'var(--color-bw-muted)', fontSize: 'var(--text-bw-xs)', display: 'block', marginBottom: '0.25rem' },
-};
-
-const API_URL = import.meta.env.PUBLIC_API_URL + '/prestamos.php';
-const fmt = (n) => parseFloat(n || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 });
+import { API_URL, S, fmt } from './prestamos/prestamosUtils';
 
 export default function RefinanciarModal({ prestamo, onClose, onSuccess }) {
     const [fechaRefinanciacion, setFechaRefinanciacion] = useState(
@@ -140,7 +129,7 @@ export default function RefinanciarModal({ prestamo, onClose, onSuccess }) {
 
                     {/* Información del préstamo original */}
                     <div className="p-3" style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border)' }}>
-                        <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-bw-muted)' }}>📋 Préstamo Original</p>
+                        <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-bw-muted)' }}>Préstamo Original</p>
                         <div className="grid grid-cols-3 gap-2 text-xs">
                             <div>
                                 <span style={{ color: 'var(--color-bw-muted)' }}>Saldo capital:</span>
@@ -152,7 +141,7 @@ export default function RefinanciarModal({ prestamo, onClose, onSuccess }) {
                             </div>
                             <div>
                                 <span style={{ color: 'var(--color-bw-muted)' }}>Plazo:</span>
-                                <span className="font-medium block" style={{ color: 'var(--color-bw-white)' }}>{plazoOriginal} meses</span>
+                                <span className="font-medium block" style={{ color: 'var(--color-bw-white)' }}>{plazoOriginal} cuotas</span>
                             </div>
                         </div>
                     </div>
@@ -226,7 +215,7 @@ export default function RefinanciarModal({ prestamo, onClose, onSuccess }) {
                         className="w-full py-2.5 text-white text-sm font-medium transition-colors disabled:opacity-50"
                         style={{ background: '#7c3aed', borderRadius: 0 }}
                     >
-                        {calculando ? '⏳ Calculando...' : '📊 Calcular Refinanciación'}
+                        {calculando ? 'Calculando...' : 'Calcular Refinanciación'}
                     </button>
 
                     {/* Vista Previa */}
@@ -332,7 +321,7 @@ export default function RefinanciarModal({ prestamo, onClose, onSuccess }) {
                             className="px-6 py-2.5 text-white text-sm font-medium transition-colors disabled:opacity-50 ml-auto"
                             style={{ background: '#059669', borderRadius: 0 }}
                         >
-                            {ejecutando ? '⏳ Ejecutando...' : '✅ Ejecutar Refinanciación'}
+                            {ejecutando ? 'Ejecutando...' : 'Ejecutar Refinanciación'}
                         </button>
                     </div>
                 </div>
