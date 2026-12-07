@@ -6,7 +6,7 @@ const CUENTA_API = import.meta.env.PUBLIC_API_URL + '/cuenta.php';
 
 const CATEGORIAS = [
   'Tecnología', 'Electrónica', 'Ropa y Accesorios', 'Equity / Empresas',
-  'Acciones en Bolsa', 'Bienes Raíces', 'Vehículos', 'Servicios', 'Otro', 'Sin categoría',
+  'Bienes Raíces', 'Vehículos', 'Servicios', 'Otro', 'Sin categoría',
 ];
 
 // Estilos de input reutilizables
@@ -79,9 +79,6 @@ export default function EditModal({ row, onClose, onSave }) {
         monto: parseFloat(f.monto),
         categoria: f.categoria,
         fecha: f.fecha,
-        cantidad: f.categoria === 'Acciones en Bolsa' && f.cantidad ? parseFloat(f.cantidad) : null,
-        precio_unitario: f.categoria === 'Acciones en Bolsa' && f.precio_unitario ? parseFloat(f.precio_unitario) : null,
-        valor_actual_unitario: f.categoria === 'Acciones en Bolsa' && f.valor_actual_unitario ? parseFloat(f.valor_actual_unitario) : null,
       } : {}),
     });
 
@@ -167,17 +164,6 @@ export default function EditModal({ row, onClose, onSave }) {
                     <label style={labelStyle}>Valor de Mercado / Patrimonio Estimado</label>
                     <input type="number" value={f.valor_actual} onChange={e => setF({ ...f, valor_actual: e.target.value })} placeholder="Precio actual de mercado" style={{ ...inputStyle, border: '1px solid rgba(96,165,250,0.4)' }} />
                   </div>
-                  {f.categoria === 'Acciones en Bolsa' && (
-                    <div className="space-y-1">
-                      <label style={{ ...labelStyle, color: '#93c5fd' }}>Valor de Mercado Unitario (por acción)</label>
-                      <input type="number" step="0.01" value={f.valor_actual_unitario} onChange={e => {
-                        const pu = e.target.value;
-                        const cant = f.cantidad;
-                        const newValor = (parseFloat(cant) || 0) * (parseFloat(pu) || 0);
-                        setF({ ...f, valor_actual_unitario: pu, valor_actual: newValor > 0 ? newValor.toString() : f.valor_actual });
-                      }} placeholder="Precio actual por unidad" style={{ ...inputStyle, border: '1px solid rgba(96,165,250,0.3)' }} />
-                    </div>
-                  )}
                 </div>
               ) : (
                 <>
@@ -266,33 +252,6 @@ export default function EditModal({ row, onClose, onSave }) {
                     <label style={{ ...labelStyle, color: '#fdba74' }}>Costo de Compra / Capital Inicial</label>
                     <input type="number" value={f.monto} onChange={e => setF({ ...f, monto: e.target.value })} style={{ ...inputStyle, border: '1px solid rgba(194,65,12,0.4)' }} />
                   </div>
-
-                  {f.categoria === 'Acciones en Bolsa' && (
-                    <div className="grid grid-cols-2 gap-3 sm:col-span-2">
-                      <div className="space-y-1">
-                        <label style={{ ...labelStyle, color: '#fdba74' }}>Cantidad</label>
-                        <input type="number" step="0.0001" value={f.cantidad}
-                          onChange={e => {
-                            const cant = e.target.value;
-                            const pu = f.precio_unitario;
-                            const newMonto = (parseFloat(cant) || 0) * (parseFloat(pu) || 0);
-                            setF({ ...f, cantidad: cant, monto: newMonto > 0 ? newMonto.toString() : f.monto });
-                          }}
-                          style={{ ...inputStyle, border: '1px solid rgba(194,65,12,0.3)' }} />
-                      </div>
-                      <div className="space-y-1">
-                        <label style={{ ...labelStyle, color: '#fdba74' }}>P. Unitario Compra</label>
-                        <input type="number" step="0.01" value={f.precio_unitario}
-                          onChange={e => {
-                            const pu = e.target.value;
-                            const cant = f.cantidad;
-                            const newMonto = (parseFloat(cant) || 0) * (parseFloat(pu) || 0);
-                            setF({ ...f, precio_unitario: pu, monto: newMonto > 0 ? newMonto.toString() : f.monto });
-                          }}
-                          style={{ ...inputStyle, border: '1px solid rgba(194,65,12,0.3)' }} />
-                      </div>
-                    </div>
-                  )}
 
                   <div className="space-y-1">
                     <label style={{ ...labelStyle, color: '#fdba74' }}>Fecha de Compra / Inversión</label>

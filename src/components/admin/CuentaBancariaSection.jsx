@@ -346,7 +346,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
             <div>
               <label style={S.label}>Moneda del saldo</label>
               <select value={accountForm.moneda} onChange={e => setAccountForm({ ...accountForm, moneda: e.target.value })} style={S.input}>
-                {['COP', 'USD', 'EUR', 'GBP', 'CAD', 'MXN'].map(currency => <option key={currency} value={currency}>{currency}</option>)}
+                {['COP', 'USD', 'EUR', 'GBP', 'CHF', 'DKK', 'NOK', 'SEK', 'PLN', 'CAD', 'MXN'].map(currency => <option key={currency} value={currency}>{currency}</option>)}
               </select>
             </div>
             <div className="flex justify-end gap-2 pt-2">

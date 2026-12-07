@@ -20,8 +20,8 @@ Sistema integral de gestión de inversiones, préstamos y patrimonio con panel d
 - Gestión de préstamos, cuotas y cálculo de intereses.
 - Control de inventario de herramientas, repuestos y consumibles, incluyendo modo de "despiece".
 - Gestión de caja, rendimientos y cuentas bancarias integradas.
-- Varias cuentas y balances en COP, USD, EUR, GBP, CAD o MXN, con transferencias y conversión de referencia a COP.
-- Seguimiento de acciones USA, compras/ventas fraccionarias, comisiones, costo promedio y valoración de cartera.
+- Varias cuentas y balances en COP, USD, EUR, GBP, CHF, DKK, NOK, SEK, PLN, CAD o MXN, con transferencias y conversión de referencia a COP.
+- Seguimiento de acciones y ETFs de USA, Colombia y Europa, con compras/ventas fraccionarias, comisiones, dividendos y valoración en COP.
 - Registro de dividendos de acciones USA con importes brutos, retenciones efectivamente aplicadas y netos acreditados.
 - Gráficos interactivos de distribución y evolución del portafolio.
 

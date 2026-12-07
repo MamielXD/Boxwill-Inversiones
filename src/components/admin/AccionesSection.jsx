@@ -3,27 +3,39 @@ import { getLocalDateInput } from '../../utils/localDate';
 import { ArrowDownCircle, ArrowUpCircle, RefreshCw, TrendingUp } from 'lucide-react';
 
 const API_URL = import.meta.env.PUBLIC_API_URL;
+const EUROPE_CURRENCIES = ['EUR', 'GBP', 'CHF', 'DKK', 'NOK', 'SEK', 'PLN'];
+const MARKET_INFO = {
+  usa: { label: 'Estados Unidos', currency: 'USD', ticker: 'AAPL' },
+  colombia: { label: 'Colombia', currency: 'COP', ticker: 'ECOPETROL.CL' },
+  europa: { label: 'Europa', currency: 'EUR', ticker: 'ASML.AS' },
+};
+
 const S = {
   card: { background: 'var(--color-bw-surface)', border: '1px solid var(--color-bw-border)' },
   input: { background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border-strong)', color: 'var(--color-bw-white)', borderRadius: 0, width: '100%', padding: '0.5rem 0.625rem', fontSize: 'var(--text-bw-sm)' },
   label: { color: 'var(--color-bw-muted)', fontSize: 'var(--text-bw-xs)', display: 'block', marginBottom: '0.25rem' },
 };
 
-const usd = value => value == null
+const money = (value, currency = 'COP') => value == null
   ? '—'
-  : Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+  : Number(value).toLocaleString(currency === 'USD' ? 'en-US' : 'es-CO', {
+    style: 'currency', currency, maximumFractionDigits: 2,
+  });
 const quantity = value => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 8 });
 
-export default function AccionesUSSection({ onChanged }) {
+export default function AccionesSection({ onChanged }) {
+  const [market, setMarket] = useState('usa');
+  const [currency, setCurrency] = useState('USD');
   const [accounts, setAccounts] = useState([]);
+  const [legacyPositions, setLegacyPositions] = useState([]);
   const [portfolio, setPortfolio] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
   const [savingDividend, setSavingDividend] = useState(false);
+  const [error, setError] = useState('');
   const [showDividendForm, setShowDividendForm] = useState(false);
   const [dividendForm, setDividendForm] = useState({
-    simbolo: '', account_id: '', bruto_usd: '', retencion_usd: '0',
+    simbolo: '', account_id: '', bruto: '', retencion: '0',
     fecha: getLocalDateInput(), notas: '',
   });
   const [form, setForm] = useState({
@@ -32,39 +44,49 @@ export default function AccionesUSSection({ onChanged }) {
   });
 
   const loadData = useCallback(async (forceRefresh = false) => {
+    setLoading(true);
     setError('');
     try {
-      const [accountsRes, portfolioRes] = await Promise.all([
+      const [accountsRes, portfolioRes, legacyRes] = await Promise.all([
         fetch(`${API_URL}/cuenta.php?action=accounts`, { credentials: 'include' }),
-        fetch(`${API_URL}/acciones_usa.php${forceRefresh ? '?refresh=1' : ''}`, { credentials: 'include' }),
+        fetch(`${API_URL}/acciones_usa.php?mercado=${market}${forceRefresh ? '&refresh=1' : ''}`, { credentials: 'include' }),
+        fetch(`${API_URL}/inversiones.php?action=acciones_legacy`, { credentials: 'include' }),
       ]);
-      const accountsData = await accountsRes.json();
-      const portfolioData = await portfolioRes.json();
+      const [accountsData, portfolioData, legacyData] = await Promise.all([
+        accountsRes.json(), portfolioRes.json(), legacyRes.json(),
+      ]);
       if (!accountsRes.ok) throw new Error(accountsData.error || 'No se pudieron cargar las cuentas.');
       if (!portfolioRes.ok) throw new Error(portfolioData.error || 'No se pudo cargar la cartera.');
-      const usdAccounts = accountsData.filter(account => account.moneda === 'USD');
-      setAccounts(usdAccounts);
+      if (!legacyRes.ok) throw new Error(legacyData.error || 'No se pudieron cargar las acciones trasladadas.');
+      const compatibleAccounts = accountsData.filter(account => account.moneda === currency);
+      setAccounts(compatibleAccounts);
       setPortfolio(portfolioData);
+      setLegacyPositions(legacyData);
       setForm(current => ({
         ...current,
-        account_id: usdAccounts.some(account => String(account.id) === String(current.account_id))
+        account_id: compatibleAccounts.some(account => String(account.id) === String(current.account_id))
           ? current.account_id
-          : String(usdAccounts[0]?.id || ''),
+          : String(compatibleAccounts[0]?.id || ''),
       }));
       setDividendForm(current => ({
         ...current,
-        account_id: usdAccounts.some(account => String(account.id) === String(current.account_id))
+        account_id: compatibleAccounts.some(account => String(account.id) === String(current.account_id))
           ? current.account_id
-          : String(usdAccounts[0]?.id || ''),
+          : String(compatibleAccounts[0]?.id || ''),
       }));
     } catch (e) {
       setError(e.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currency, market]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  function changeMarket(nextMarket) {
+    setMarket(nextMarket);
+    setCurrency(MARKET_INFO[nextMarket].currency);
+  }
 
   async function addTrade(event) {
     event.preventDefault();
@@ -76,8 +98,7 @@ export default function AccionesUSSection({ onChanged }) {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'operacion',
-          ...form,
+          action: 'operacion', mercado: market, moneda: currency, ...form,
           cantidad: Number(form.cantidad),
           precio: Number(form.precio),
           comision: Number(form.comision || 0),
@@ -105,15 +126,14 @@ export default function AccionesUSSection({ onChanged }) {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'dividendo',
-          ...dividendForm,
-          bruto_usd: Number(dividendForm.bruto_usd),
-          retencion_usd: Number(dividendForm.retencion_usd || 0),
+          action: 'dividendo', mercado: market, moneda: currency, ...dividendForm,
+          bruto: Number(dividendForm.bruto),
+          retencion: Number(dividendForm.retencion || 0),
         }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo registrar el dividendo.');
-      setDividendForm(current => ({ ...current, simbolo: '', bruto_usd: '', retencion_usd: '0', notas: '' }));
+      setDividendForm(current => ({ ...current, simbolo: '', bruto: '', retencion: '0', notas: '' }));
       setShowDividendForm(false);
       await loadData();
       if (onChanged) await onChanged();
@@ -125,21 +145,32 @@ export default function AccionesUSSection({ onChanged }) {
   }
 
   const positions = portfolio?.posiciones || [];
-  const dividendTotals = portfolio?.totales_dividendos || {};
+  const dividendTotals = portfolio?.totales_dividendos || [];
+  const grossDividendsCop = dividendTotals.reduce((total, item) => total + Number(item.bruto_cop || 0), 0);
+  const withholdingCop = dividendTotals.reduce((total, item) => total + Number(item.retencion_cop || 0), 0);
 
   return (
     <div className="mb-8">
-      <div className="flex items-center justify-between gap-3 mb-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">
           <div className="w-7 h-7 flex items-center justify-center" style={{ background: 'rgba(34,211,238,0.08)', border: '1px solid rgba(34,211,238,0.2)' }}>
             <TrendingUp size={14} className="text-cyan-400" />
           </div>
           <div>
-            <h2 className="text-base font-bold" style={{ color: 'var(--color-bw-white)' }}>Acciones de Estados Unidos</h2>
-            <p className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Registro y seguimiento de compras fraccionarias en USD</p>
+            <h2 className="text-base font-bold" style={{ color: 'var(--color-bw-white)' }}>Acciones y ETFs</h2>
+            <p className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Fracciones, operaciones, cotizaciones y dividendos por mercado</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor="equity-market">Mercado</label>
+          <select id="equity-market" value={market} onChange={event => changeMarket(event.target.value)} style={{ ...S.input, width: 'auto', minWidth: '170px' }}>
+            {Object.entries(MARKET_INFO).map(([key, info]) => <option key={key} value={key}>{info.label}</option>)}
+          </select>
+          {market === 'europa' && (
+            <select aria-label="Moneda europea" value={currency} onChange={event => setCurrency(event.target.value)} style={{ ...S.input, width: 'auto', minWidth: '100px' }}>
+              {EUROPE_CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}
+            </select>
+          )}
           <button onClick={() => setShowDividendForm(value => !value)} disabled={!accounts.length} className="bw-btn-primary text-xs px-3 py-2 disabled:opacity-40">
             + Registrar dividendo
           </button>
@@ -158,15 +189,15 @@ export default function AccionesUSSection({ onChanged }) {
       {showDividendForm && (
         <form onSubmit={addDividend} className="p-4 mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" style={S.card}>
           <div className="sm:col-span-2 lg:col-span-3">
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-bw-white)' }}>Dividendo recibido</h3>
-            <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Usa el bruto y la retención que aparecen en el comprobante del broker. El neto se abonará al saldo USD.</p>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-bw-white)' }}>Dividendo recibido · {MARKET_INFO[market].label}</h3>
+            <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Ingresa el bruto y la retención del comprobante. El neto se acredita a la cuenta seleccionada.</p>
           </div>
           <div>
-            <label style={S.label}>Símbolo</label>
-            <input required maxLength={12} value={dividendForm.simbolo} onChange={e => setDividendForm({ ...dividendForm, simbolo: e.target.value.toUpperCase() })} placeholder="AAPL" style={S.input} />
+            <label style={S.label}>Ticker de Yahoo Finance</label>
+            <input required maxLength={12} value={dividendForm.simbolo} onChange={e => setDividendForm({ ...dividendForm, simbolo: e.target.value.toUpperCase() })} placeholder={MARKET_INFO[market].ticker} style={S.input} />
           </div>
           <div>
-            <label style={S.label}>Cuenta USD</label>
+            <label style={S.label}>Cuenta {currency}</label>
             <select required value={dividendForm.account_id} onChange={e => setDividendForm({ ...dividendForm, account_id: e.target.value })} style={S.input}>
               {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} · {account.tipo === 'broker' ? 'Broker' : 'Banco'}</option>)}
             </select>
@@ -176,17 +207,17 @@ export default function AccionesUSSection({ onChanged }) {
             <input required type="date" value={dividendForm.fecha} onChange={e => setDividendForm({ ...dividendForm, fecha: e.target.value })} style={S.input} />
           </div>
           <div>
-            <label style={S.label}>Dividendo bruto (USD)</label>
-            <input required type="number" min="0.01" step="0.01" value={dividendForm.bruto_usd} onChange={e => setDividendForm({ ...dividendForm, bruto_usd: e.target.value })} style={S.input} />
+            <label style={S.label}>Dividendo bruto ({currency})</label>
+            <input required type="number" min="0.01" step="0.01" value={dividendForm.bruto} onChange={e => setDividendForm({ ...dividendForm, bruto: e.target.value })} style={S.input} />
           </div>
           <div>
-            <label style={S.label}>Retención aplicada (USD)</label>
-            <input required type="number" min="0" step="0.01" value={dividendForm.retencion_usd} onChange={e => setDividendForm({ ...dividendForm, retencion_usd: e.target.value })} style={S.input} />
+            <label style={S.label}>Retención aplicada ({currency})</label>
+            <input required type="number" min="0" step="0.01" value={dividendForm.retencion} onChange={e => setDividendForm({ ...dividendForm, retencion: e.target.value })} style={S.input} />
           </div>
           <div>
-            <label style={S.label}>Neto a recibir (USD)</label>
+            <label style={S.label}>Neto a recibir ({currency})</label>
             <div className="px-3 py-2 text-sm" style={{ ...S.input, color: 'var(--color-bw-secondary)' }}>
-              {usd(Math.max(0, Number(dividendForm.bruto_usd || 0) - Number(dividendForm.retencion_usd || 0)))}
+              {money(Math.max(0, Number(dividendForm.bruto || 0) - Number(dividendForm.retencion || 0)), currency)}
             </div>
           </div>
           <div className="sm:col-span-2 lg:col-span-3">
@@ -195,41 +226,36 @@ export default function AccionesUSSection({ onChanged }) {
           </div>
           <div className="sm:col-span-2 lg:col-span-3 flex justify-end gap-2">
             <button type="button" onClick={() => setShowDividendForm(false)} className="bw-btn-ghost px-4 py-2 text-sm">Cancelar</button>
-            <button type="submit" disabled={savingDividend} className="bw-btn-primary px-4 py-2 text-sm disabled:opacity-50">{savingDividend ? 'Guardando...' : 'Guardar dividendo'}</button>
+            <button type="submit" disabled={savingDividend || !accounts.length} className="bw-btn-primary px-4 py-2 text-sm disabled:opacity-50">{savingDividend ? 'Guardando...' : 'Guardar dividendo'}</button>
           </div>
         </form>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-6 gap-3 mb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 mb-4">
         <div className="p-4" style={S.card}>
           <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Valor de mercado</p>
-          <p className="text-xl font-bold text-cyan-400">{usd(portfolio?.valor_mercado)}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>{portfolio?.valor_mercado_cop == null ? 'Equivalente COP no disponible' : `≈ ${Number(portfolio.valor_mercado_cop).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })}`}</p>
+          <p className="text-xl font-bold text-cyan-400">{money(portfolio?.valor_mercado_cop)}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Cotizaciones convertidas a COP</p>
         </div>
         <div className="p-4" style={S.card}>
-          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Costo base actual</p>
-          <p className="text-xl font-bold" style={{ color: 'var(--color-bw-white)' }}>{usd(portfolio?.costo_base)}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Incluye comisiones de compra</p>
+          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Costo base</p>
+          <p className="text-xl font-bold" style={{ color: 'var(--color-bw-white)' }}>{money(portfolio?.costo_base)}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Equivalente COP, incluye comisiones</p>
         </div>
         <div className="p-4" style={S.card}>
           <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Ganancia realizada</p>
-          <p className={`text-xl font-bold ${Number(portfolio?.ganancia_realizada) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{usd(portfolio?.ganancia_realizada)}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Ventas cerradas, netas de comisión</p>
+          <p className={`text-xl font-bold ${Number(portfolio?.ganancia_realizada) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{money(portfolio?.ganancia_realizada)}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Ventas, convertidas a COP</p>
         </div>
         <div className="p-4" style={S.card}>
-          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Dividendos brutos</p>
-          <p className="text-xl font-bold text-emerald-400">{usd(dividendTotals.bruto_usd)}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Neto recibido: {usd(dividendTotals.neto_usd)}</p>
+          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Ganancia no realizada</p>
+          <p className={`text-xl font-bold ${Number(portfolio?.ganancia_no_realizada) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{money(portfolio?.ganancia_no_realizada)}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Valor de mercado menos costo base</p>
         </div>
         <div className="p-4" style={S.card}>
-          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Retenciones registradas</p>
-          <p className="text-xl font-bold text-yellow-400">{usd(dividendTotals.retencion_usd)}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Importe manual según comprobante</p>
-        </div>
-        <div className="p-4" style={S.card}>
-          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Tipo de cambio USD/COP</p>
-          <p className="text-xl font-bold text-emerald-400">{portfolio?.usd_cop ? Number(portfolio.usd_cop).toLocaleString('es-CO', { maximumFractionDigits: 2 }) : '—'}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Referencia diaria; la tasa aplicada se guarda en cada movimiento</p>
+          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Dividendos netos</p>
+          <p className="text-xl font-bold text-emerald-400">{money(dividendTotals.reduce((sum, item) => sum + Number(item.neto_cop || 0), 0))}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Bruto equivalente {money(grossDividendsCop)} · Retención {money(withholdingCop)}</p>
         </div>
       </div>
 
@@ -241,47 +267,69 @@ export default function AccionesUSSection({ onChanged }) {
           </select>
         </div>
         <div>
-          <label style={S.label}>Cuenta USD</label>
+          <label style={S.label}>Cuenta {currency}</label>
           <select required value={form.account_id} onChange={e => setForm({ ...form, account_id: e.target.value })} style={S.input}>
             <option value="">Selecciona cuenta</option>
             {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} · {account.tipo === 'broker' ? 'Broker' : 'Banco'}</option>)}
           </select>
         </div>
         <div>
-          <label style={S.label}>Símbolo (ticker)</label>
-          <input required maxLength={12} value={form.simbolo} onChange={e => setForm({ ...form, simbolo: e.target.value.toUpperCase() })} placeholder="AAPL" style={S.input} />
+          <label style={S.label}>Ticker Yahoo Finance</label>
+          <input required maxLength={12} value={form.simbolo} onChange={e => setForm({ ...form, simbolo: e.target.value.toUpperCase() })} placeholder={MARKET_INFO[market].ticker} style={S.input} />
         </div>
         <div>
           <label style={S.label}>Empresa</label>
-          <input required maxLength={120} value={form.empresa} onChange={e => setForm({ ...form, empresa: e.target.value })} placeholder="Apple Inc." style={S.input} />
+          <input required maxLength={120} value={form.empresa} onChange={e => setForm({ ...form, empresa: e.target.value })} placeholder="Nombre de la empresa" style={S.input} />
         </div>
         <div>
-          <label style={S.label}>Cantidad de acciones (fracciones permitidas)</label>
+          <label style={S.label}>Cantidad (fracciones permitidas)</label>
           <input required type="number" min="0.00000001" step="0.00000001" value={form.cantidad} onChange={e => setForm({ ...form, cantidad: e.target.value })} style={S.input} />
         </div>
         <div>
-          <label style={S.label}>Precio ejecutado por acción (USD)</label>
+          <label style={S.label}>Precio ejecutado por acción ({currency})</label>
           <input required type="number" min="0.00000001" step="0.00000001" value={form.precio} onChange={e => setForm({ ...form, precio: e.target.value })} style={S.input} />
         </div>
         <div>
-          <label style={S.label}>Comisión (USD)</label>
+          <label style={S.label}>Comisión ({currency})</label>
           <input type="number" min="0" step="0.01" value={form.comision} onChange={e => setForm({ ...form, comision: e.target.value })} style={S.input} />
         </div>
         <div>
           <label style={S.label}>Fecha</label>
           <input required type="date" value={form.fecha} onChange={e => setForm({ ...form, fecha: e.target.value })} style={S.input} />
         </div>
-        <div className="sm:col-span-2 lg:col-span-4 flex items-center gap-3">
+        <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-3">
           <button type="submit" disabled={saving || !accounts.length} className="bw-btn-primary text-sm px-4 py-2 disabled:opacity-40">
             {saving ? 'Guardando...' : form.tipo === 'compra' ? <><ArrowDownCircle size={14} className="inline mr-1" /> Registrar compra</> : <><ArrowUpCircle size={14} className="inline mr-1" /> Registrar venta</>}
           </button>
-          {!accounts.length && <span className="text-xs text-yellow-300">Crea primero una cuenta bancaria o broker en USD desde «Cuentas y balances».</span>}
+          {!accounts.length && <span className="text-xs text-yellow-300">Crea primero una cuenta bancaria o broker en {currency} desde «Cuentas y balances».</span>}
         </div>
       </form>
 
       <div className="mb-4 p-3 text-xs" style={{ ...S.card, color: 'var(--color-bw-muted)' }}>
-        El registro no envía órdenes a un broker: anota operaciones que hayas ejecutado. Fuente de precios: {portfolio?.fuente_cotizacion || 'Yahoo Finance'}.
+        Las operaciones se anotan después de ejecutarlas; no se envían órdenes al broker. Usa el ticker de Yahoo Finance (por ejemplo, {MARKET_INFO[market].ticker}). Las cotizaciones pueden tener retraso.
       </div>
+
+      {legacyPositions.length > 0 && (
+        <div className="overflow-x-auto mb-4" style={S.card}>
+          <div className="p-3 text-sm font-medium" style={{ color: 'var(--color-bw-white)', borderBottom: '1px solid var(--color-bw-border)' }}>Posiciones trasladadas desde Portafolio General</div>
+          <div className="p-3 text-xs" style={{ color: 'var(--color-bw-muted)' }}>Se conservaron como registros manuales en COP; no tienen ticker ni cotización automática.</div>
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs" style={{ color: 'var(--color-bw-muted)', borderBottom: '1px solid var(--color-bw-border)' }}>
+              <th className="p-3">Empresa</th><th className="p-3 text-right">Unidades</th><th className="p-3 text-right">Costo</th><th className="p-3 text-right">Valor actual / venta</th><th className="p-3 text-right">Dividendos previos</th><th className="p-3 text-right">Estado</th>
+            </tr></thead>
+            <tbody>{legacyPositions.map(item => (
+              <tr key={item.id} style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
+                <td className="p-3"><strong style={{ color: 'var(--color-bw-white)' }}>{item.nombre}</strong><div className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Registro {item.fecha} · COP</div></td>
+                <td className="p-3 text-right">{item.cantidad ? quantity(item.cantidad) : '—'}</td>
+                <td className="p-3 text-right">{money(item.monto, 'COP')}</td>
+                <td className="p-3 text-right">{money(item.estado === 'vendido' ? item.precio_venta : (item.valor_actual ?? item.monto), 'COP')}</td>
+                <td className="p-3 text-right">{money(item.total_dividendos, 'COP')}</td>
+                <td className="p-3 text-right">{item.estado === 'vendido' ? 'Liquidada' : 'Activa'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
 
       {(portfolio?.dividendos || []).length > 0 && (
         <div className="max-h-64 overflow-auto mb-4" style={S.card}>
@@ -289,9 +337,9 @@ export default function AccionesUSSection({ onChanged }) {
           {portfolio.dividendos.map(dividend => (
             <div key={dividend.id} className="grid grid-cols-2 md:grid-cols-5 gap-2 p-3 text-xs" style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
               <span style={{ color: 'var(--color-bw-white)' }}>{dividend.simbolo} · {dividend.fecha}</span>
-              <span>Bruto {usd(dividend.bruto_usd)}</span>
-              <span className="text-yellow-400">Retención {usd(dividend.retencion_usd)}</span>
-              <span className="text-emerald-400">Neto {usd(dividend.neto_usd)}</span>
+              <span>Bruto {money(dividend.bruto, dividend.moneda)}</span>
+              <span className="text-yellow-400">Retención {money(dividend.retencion, dividend.moneda)}</span>
+              <span className="text-emerald-400">Neto {money(dividend.neto, dividend.moneda)}</span>
               <span className="text-right" style={{ color: 'var(--color-bw-muted)' }}>{dividend.cuenta_nombre}{dividend.notas ? ` · ${dividend.notas}` : ''}</span>
             </div>
           ))}
@@ -305,16 +353,16 @@ export default function AccionesUSSection({ onChanged }) {
           </tr></thead>
           <tbody>
             {positions.map(position => (
-              <tr key={`${position.simbolo}-${position.account_id}`} style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
-                <td className="p-3"><strong style={{ color: 'var(--color-bw-white)' }}>{position.simbolo}</strong><div className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>{position.empresa} · {position.cuenta_nombre}</div></td>
+              <tr key={`${position.simbolo}-${position.account_id}-${position.moneda}`} style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
+                <td className="p-3"><strong style={{ color: 'var(--color-bw-white)' }}>{position.simbolo}</strong><div className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>{position.empresa} · {position.cuenta_nombre} · {position.moneda}</div></td>
                 <td className="p-3 text-right">{quantity(position.cantidad)}</td>
-                <td className="p-3 text-right">{usd(position.costo_base)}</td>
-                <td className="p-3 text-right">{usd(position.precio_actual)}</td>
-                <td className="p-3 text-right">{usd(position.valor_mercado)}</td>
-                <td className={`p-3 text-right ${Number(position.ganancia_no_realizada) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{usd(position.ganancia_no_realizada)}</td>
+                <td className="p-3 text-right">{money(position.costo_base, position.moneda)}</td>
+                <td className="p-3 text-right">{money(position.precio_actual, position.moneda)}</td>
+                <td className="p-3 text-right">{money(position.valor_mercado, position.moneda)}<div className="text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>{money(position.valor_mercado_cop)}</div></td>
+                <td className={`p-3 text-right ${Number(position.ganancia_no_realizada) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{money(position.ganancia_no_realizada, position.moneda)}<div className="text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>{money(position.ganancia_no_realizada_cop)}</div></td>
               </tr>
             ))}
-            {!loading && positions.length === 0 && <tr><td className="p-5 text-center" colSpan="6" style={{ color: 'var(--color-bw-muted)' }}>Aún no hay posiciones abiertas.</td></tr>}
+            {!loading && positions.length === 0 && <tr><td className="p-5 text-center" colSpan="6" style={{ color: 'var(--color-bw-muted)' }}>Aún no hay posiciones abiertas en {MARKET_INFO[market].label}.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -325,7 +373,7 @@ export default function AccionesUSSection({ onChanged }) {
           {portfolio.operaciones.map(operation => (
             <div key={operation.id} className="flex justify-between gap-4 p-3 text-xs" style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
               <span className={operation.tipo === 'compra' ? 'text-orange-300' : 'text-emerald-300'}>{operation.tipo.toUpperCase()} {quantity(operation.cantidad)} {operation.simbolo} · {operation.fecha}</span>
-              <span className="text-right" style={{ color: 'var(--color-bw-white)' }}>{usd(Number(operation.cantidad) * Number(operation.precio))} · {operation.cuenta_nombre}</span>
+              <span className="text-right" style={{ color: 'var(--color-bw-white)' }}>{money(Number(operation.cantidad) * Number(operation.precio), operation.moneda)} · {operation.cuenta_nombre}</span>
             </div>
           ))}
         </div>

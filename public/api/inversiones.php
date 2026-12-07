@@ -17,6 +17,7 @@ switch ($method) {
     case 'GET':
         if (isset($_GET['metrics'])) { obtenerMetricas(); } 
         elseif (isset($_GET['gastos'])) { obtenerGastosInversion(); }
+        elseif (($_GET['action'] ?? '') === 'acciones_legacy') { obtenerAccionesLegacy(); }
         elseif (($_GET['action'] ?? '') === 'componentes') { obtenerComponentes(); }
         else { obtenerInversiones(); }
         break;
@@ -188,7 +189,24 @@ function obtenerInversiones() {
             ,(SELECT COUNT(*) FROM inversion_componentes c WHERE c.inversion_id = i.id) as total_componentes
             ,(SELECT COUNT(*) FROM inversion_componentes c WHERE c.inversion_id = i.id AND c.estado = 'pendiente') as componentes_pendientes
             FROM inversiones i 
-            WHERE i.user_id = ?
+            WHERE i.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'
+            ORDER BY i.fecha DESC, i.id DESC");
+        $stmt->execute([$userId]);
+        echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+}
+
+function obtenerAccionesLegacy() {
+    global $pdo;
+    $userId = $_SESSION['user_id'];
+    try {
+        $stmt = $pdo->prepare("SELECT i.*,
+            (SELECT COALESCE(SUM(monto), 0) FROM dividendos d WHERE d.inversion_id = i.id AND d.user_id = i.user_id) AS total_dividendos
+            FROM inversiones i
+            WHERE i.user_id = ? AND i.categoria = 'Acciones en Bolsa'
             ORDER BY i.fecha DESC, i.id DESC");
         $stmt->execute([$userId]);
         echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -480,6 +498,11 @@ function agregarInversion($data) {
     if (empty($data['nombre']) || (empty($data['monto']) && (empty($data['cantidad']) || empty($data['precio_unitario'])))) {
         http_response_code(400); echo json_encode(['error' => 'Nombre y monto (o cantidad + precio unitario) son obligatorios']); return;
     }
+    if (($data['categoria'] ?? '') === 'Acciones en Bolsa') {
+        http_response_code(400);
+        echo json_encode(['error' => 'Registra acciones y ETFs desde la sección Acciones y ETFs.']);
+        return;
+    }
     
     $monto = floatval($data['monto']);
     $costoOp = isset($data['costo_operativo']) ? floatval($data['costo_operativo']) : 0;
@@ -539,6 +562,11 @@ function actualizarInversion($data) {
     global $pdo;
     $userId = $_SESSION['user_id'];
     if (empty($data['id'])) { http_response_code(400); echo json_encode(['error' => 'ID requerido']); return; }
+    if (($data['categoria'] ?? '') === 'Acciones en Bolsa') {
+        http_response_code(400);
+        echo json_encode(['error' => 'Registra acciones y ETFs desde la sección Acciones y ETFs.']);
+        return;
+    }
     
     $id = intval($data['id']);
 

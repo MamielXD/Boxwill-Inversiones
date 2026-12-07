@@ -9,7 +9,7 @@ const SECTION_DEFS = [
   { key: 'brandlab', label: 'BrandLab' },
   { key: 'portafolio', label: 'Portafolio General' },
   { key: 'cuenta', label: 'Cuentas y balances' },
-  { key: 'acciones_usa', label: 'Acciones USA' },
+  { key: 'acciones_usa', label: 'Acciones y ETFs' },
   { key: 'herramientas', label: 'Herramientas e Inventario' },
   { key: 'ingresar', label: 'Ingresar Operación' },
   { key: 'prestamos', label: 'Préstamos' },

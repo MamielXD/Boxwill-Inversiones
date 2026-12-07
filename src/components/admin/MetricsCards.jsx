@@ -28,8 +28,8 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
   const capitalEnCalle = patrimonioData?.capitalEnCalle || 0;
   const totalInteresRecibido = patrimonioData?.totalInteresRecibido || 0;
   const totalPrestado = patrimonioData?.totalPrestado || 0;
-  const accionesUSA = patrimonioData?.accionesUSA ?? 0;
-  const accionesUSAValuationUnavailable = patrimonioData?.accionesUSA === null;
+  const accionesCotizadas = patrimonioData?.accionesCotizadas ?? 0;
+  const accionesValuationUnavailable = patrimonioData?.accionesCotizadas === null;
   const valorInventario = parseFloat(metrics.valor_inventario) || 0;
 
   const gananciaLiquida = (parseFloat(metrics.ganancia_liquida) || 0) + totalInteresRecibido;
@@ -45,7 +45,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
   const esGanancia = gananciaLiquida >= 0;
   const ganaAlBenchmark = roiReal >= tasaOportunidad;
 
-  const patrimonioTotal = saldoBanco + valorActualVivo + capitalEnCalle + valorInventario + (accionesUSA || 0);
+  const patrimonioTotal = saldoBanco + valorActualVivo + capitalEnCalle + valorInventario + (accionesCotizadas || 0);
   const patrimonioConEsperado = patrimonioTotal + totalEsperado;
 
   return (
@@ -80,7 +80,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           >
             {patrimonioTotal.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
           </p>
-          {accionesUSAValuationUnavailable && <p className="text-[10px] text-yellow-500 mb-2">Cotización de acciones USA no disponible; el total puede excluir esa posición.</p>}
+          {accionesValuationUnavailable && <p className="text-[10px] text-yellow-500 mb-2">Cotización o tipo de cambio de alguna acción no disponible; el total puede excluir esa posición.</p>}
           {totalEsperado > 0 && (
             <p className="text-xs text-yellow-600 mb-4">
               + {totalEsperado.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} por cobrar → Total potencial:{' '}
@@ -115,9 +115,9 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
               </p>
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Acciones USA</p>
+              <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Acciones y ETFs</p>
               <p className="text-sm font-bold text-cyan-400">
-                {accionesUSAValuationUnavailable ? '—' : accionesUSA.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
+                {accionesValuationUnavailable ? '—' : accionesCotizadas.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>

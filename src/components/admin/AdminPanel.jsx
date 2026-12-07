@@ -6,7 +6,7 @@ import EvolutionChart from './EvolutionChart';
 import EditModal from './EditModal';
 import BrandLabSection from './BrandLabSection';
 import CuentaBancariaSection from './CuentaBancariaSection';
-import AccionesUSSection from './AccionesUSSection';
+import AccionesSection from './AccionesSection';
 import PrestamosSection from './PrestamosSection';
 import HerramientasSection from './HerramientasSection';
 import Accordion from './Accordion';
@@ -21,7 +21,7 @@ const HERRAMIENTAS_API = import.meta.env.PUBLIC_API_URL + '/herramientas.php';
 
 export const CATEGORIAS = [
   'Tecnología', 'Electrónica', 'Ropa y Accesorios', 'Equity / Empresas',
-  'Acciones en Bolsa', 'Bienes Raíces', 'Vehículos', 'Servicios', 'Inventario', 'Otro', 'Sin categoría',
+  'Bienes Raíces', 'Vehículos', 'Servicios', 'Inventario', 'Otro', 'Sin categoría',
 ];
 
 // Estilos reutilizables del panel
@@ -135,28 +135,33 @@ function useInventarioItems() {
 }
 
 function usePatrimonioData() {
-  const [data, setData] = useState({ saldoBanco: 0, totalEsperado: 0, capitalEnCalle: 0, totalInteresRecibido: 0, totalPrestado: 0, accionesUSA: 0, error: null });
+  const [data, setData] = useState({ saldoBanco: 0, totalEsperado: 0, capitalEnCalle: 0, totalInteresRecibido: 0, totalPrestado: 0, accionesCotizadas: 0, error: null });
 
   const fetchPatrimonio = useCallback(async () => {
     try {
-      const [cuentaRes, prestamosRes, accionesRes] = await Promise.all([
+      const [cuentaRes, prestamosRes, ...accionesResponses] = await Promise.all([
         fetch(`${CUENTA_API}?action=metrics`, { credentials: 'include' }),
         fetch(`${PRESTAMOS_API}?action=metrics`, { credentials: 'include' }),
-        fetch(`${import.meta.env.PUBLIC_API_URL}/acciones_usa.php`, { credentials: 'include' }),
+        ...['usa', 'colombia', 'europa'].map(market =>
+          fetch(`${import.meta.env.PUBLIC_API_URL}/acciones_usa.php?mercado=${market}`, { credentials: 'include' })),
       ]);
-      const [cuentaData, prestamosData, accionesData] = await Promise.all([
-        cuentaRes.json(), prestamosRes.json(), accionesRes.json(),
+      const [cuentaData, prestamosData, ...accionesData] = await Promise.all([
+        cuentaRes.json(), prestamosRes.json(), ...accionesResponses.map(response => response.json()),
       ]);
       if (!cuentaRes.ok) throw new Error(cuentaData.error || 'No se pudieron convertir los saldos a COP.');
       if (!prestamosRes.ok) throw new Error(prestamosData.error || 'No se pudieron actualizar los préstamos.');
-      if (!accionesRes.ok) throw new Error(accionesData.error || 'No se pudo valorar la cartera USA.');
+      const failedMarket = accionesResponses.findIndex(response => !response.ok);
+      if (failedMarket !== -1) throw new Error(accionesData[failedMarket].error || 'No se pudo valorar la cartera de acciones.');
+      const stockValues = accionesData.map(quote => quote.valor_mercado_cop);
       setData({
         saldoBanco: parseFloat(cuentaData.saldo || 0),
         totalEsperado: parseFloat(cuentaData.total_esperado || 0),
         capitalEnCalle: parseFloat(prestamosData.capital_en_calle || 0),
         totalInteresRecibido: parseFloat(prestamosData.total_interes_recibido || 0),
         totalPrestado: parseFloat(prestamosData.total_prestado || 0),
-        accionesUSA: accionesData.valor_mercado_cop == null ? null : parseFloat(accionesData.valor_mercado_cop),
+        accionesCotizadas: stockValues.some(value => value == null)
+          ? null
+          : stockValues.reduce((total, value) => total + Number(value), 0),
         error: null,
       });
     } catch (e) {
@@ -411,7 +416,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                 return renderSection('cuenta', 'Cuentas y balances',
                   <CuentaBancariaSection onTasaChange={setTasaOportunidad} globalMetrics={metrics} onChanged={fetchPatrimonio} />);
               case 'acciones_usa':
-                return renderSection('acciones_usa', 'Acciones USA', <AccionesUSSection onChanged={fetchPatrimonio} />);
+                return renderSection('acciones_usa', 'Acciones y ETFs', <AccionesSection onChanged={fetchPatrimonio} />);
               case 'herramientas':
                 return renderSection('herramientas', 'Herramientas e Inventario', <HerramientasSection onSaved={async () => { await fetchInversiones(); await fetchMetrics(); }} />);
               case 'prestamos':
@@ -432,33 +437,6 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                         {CATEGORIAS.map(c => <option key={c} value={c}>{c}</option>)}
                       </select>
                     </div>
-
-                    {form.categoria === 'Acciones en Bolsa' && (
-                      <>
-                        <div className="space-y-1">
-                          <label className="text-xs flex items-center gap-1" style={{ color: 'var(--color-bw-secondary)' }}><Info size={11} /> Cantidad de Acciones</label>
-                          <input type="number" step="0.0001" value={form.cantidad}
-                            onChange={e => {
-                              const cant = e.target.value;
-                              const pu = form.precio_unitario;
-                              const newMonto = (parseFloat(cant) || 0) * (parseFloat(pu) || 0);
-                              setForm({ ...form, cantidad: cant, monto: newMonto > 0 ? newMonto.toString() : form.monto });
-                            }}
-                            placeholder="Ej: 15.5" style={S.input} />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-xs flex items-center gap-1" style={{ color: 'var(--color-bw-secondary)' }}><Info size={11} /> P. Unitario Compra</label>
-                          <input type="number" step="0.01" value={form.precio_unitario}
-                            onChange={e => {
-                              const pu = e.target.value;
-                              const cant = form.cantidad;
-                              const newMonto = (parseFloat(cant) || 0) * (parseFloat(pu) || 0);
-                              setForm({ ...form, precio_unitario: pu, monto: newMonto > 0 ? newMonto.toString() : form.monto });
-                            }}
-                            placeholder="En COP o USD..." style={S.input} />
-                        </div>
-                      </>
-                    )}
 
                     <div className="space-y-1">
                       <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Costo Total de Compra (Monto)*</label>
