@@ -18,7 +18,13 @@ ensureUSStockTables($pdo);
 
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'GET') {
-    getPortfolio($pdo, $userId, $_GET['mercado'] ?? 'usa', !empty($_GET['refresh']));
+    $market = $_GET['mercado'] ?? 'usa';
+    $markets = $market === 'todos' ? ['usa', 'colombia', 'europa'] : [$market];
+    $portfolios = [];
+    foreach ($markets as $portfolioMarket) {
+        $portfolios[$portfolioMarket] = getPortfolio($pdo, $userId, $portfolioMarket, !empty($_GET['refresh']));
+    }
+    echo json_encode($market === 'todos' ? $portfolios : $portfolios[$market]);
 } elseif ($method === 'POST') {
     $data = json_decode(file_get_contents('php://input'), true) ?? [];
     if (($data['action'] ?? '') === 'dividendo') {
@@ -37,8 +43,7 @@ if ($method === 'GET') {
 function getPortfolio($pdo, $userId, $market, $forceRefresh = false) {
     if (!in_array($market, ['usa', 'colombia', 'europa'], true)) {
         http_response_code(400);
-        echo json_encode(['error' => 'Mercado no válido.']);
-        return;
+        return ['error' => 'Mercado no válido.'];
     }
 
     $stmt = $pdo->prepare("SELECT t.*, a.nombre AS cuenta_nombre
@@ -174,7 +179,7 @@ function getPortfolio($pdo, $userId, $market, $forceRefresh = false) {
         ];
     }
 
-    echo json_encode([
+    return [
         'mercado' => $market, 'moneda' => $market === 'usa' ? 'USD' : ($market === 'colombia' ? 'COP' : null),
         'valor_mercado' => !$positions ? 0 : (count($valueByCurrency) === 1 && $allQuotesAvailable ? round(array_sum($valueByCurrency), 2) : null),
         'totales_por_moneda' => array_map(fn($currency, $value) => ['moneda' => $currency, 'valor_mercado' => round($value, 2)], array_keys($valueByCurrency), array_values($valueByCurrency)),
@@ -186,7 +191,7 @@ function getPortfolio($pdo, $userId, $market, $forceRefresh = false) {
         'dividendos' => $dividends, 'totales_dividendos' => $dividendTotals,
         'errores_cotizacion' => $quoteErrors, 'error_tipo_cambio' => $fxError,
         'fuente_cotizacion' => 'Yahoo Finance (cotización de mercado, puede tener retraso; valores convertidos a COP con tasa actual)'
-    ]);
+    ];
 }
 
 function getMarketQuote($pdo, $symbol, $currency, $forceRefresh = false) {

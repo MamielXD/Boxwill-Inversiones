@@ -19,6 +19,14 @@ const CUENTA_API = import.meta.env.PUBLIC_API_URL + '/cuenta.php';
 const PRESTAMOS_API = import.meta.env.PUBLIC_API_URL + '/prestamos.php';
 const HERRAMIENTAS_API = import.meta.env.PUBLIC_API_URL + '/herramientas.php';
 
+function parseApiJson(response, text, label) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label} respondió con un formato no JSON (HTTP ${response.status}).`);
+  }
+}
+
 export const CATEGORIAS = [
   'Tecnología', 'Electrónica', 'Ropa y Accesorios', 'Equity / Empresas',
   'Bienes Raíces', 'Vehículos', 'Servicios', 'Inventario', 'Otro', 'Sin categoría',
@@ -139,20 +147,21 @@ function usePatrimonioData() {
 
   const fetchPatrimonio = useCallback(async () => {
     try {
-      const [cuentaRes, prestamosRes, ...accionesResponses] = await Promise.all([
+      const [cuentaRes, prestamosRes, accionesRes] = await Promise.all([
         fetch(`${CUENTA_API}?action=metrics`, { credentials: 'include' }),
         fetch(`${PRESTAMOS_API}?action=metrics`, { credentials: 'include' }),
-        ...['usa', 'colombia', 'europa'].map(market =>
-          fetch(`${import.meta.env.PUBLIC_API_URL}/acciones_usa.php?mercado=${market}`, { credentials: 'include' })),
+        fetch(`${import.meta.env.PUBLIC_API_URL}/acciones_usa.php?mercado=todos`, { credentials: 'include' }),
       ]);
-      const [cuentaData, prestamosData, ...accionesData] = await Promise.all([
-        cuentaRes.json(), prestamosRes.json(), ...accionesResponses.map(response => response.json()),
+      const [cuentaText, prestamosText, accionesText] = await Promise.all([
+        cuentaRes.text(), prestamosRes.text(), accionesRes.text(),
       ]);
+      const cuentaData = parseApiJson(cuentaRes, cuentaText, 'El servicio de cuentas');
+      const prestamosData = parseApiJson(prestamosRes, prestamosText, 'El servicio de préstamos');
+      const accionesData = parseApiJson(accionesRes, accionesText, 'El servicio de acciones');
       if (!cuentaRes.ok) throw new Error(cuentaData.error || 'No se pudieron convertir los saldos a COP.');
       if (!prestamosRes.ok) throw new Error(prestamosData.error || 'No se pudieron actualizar los préstamos.');
-      const failedMarket = accionesResponses.findIndex(response => !response.ok);
-      if (failedMarket !== -1) throw new Error(accionesData[failedMarket].error || 'No se pudo valorar la cartera de acciones.');
-      const stockValues = accionesData.map(quote => quote.valor_mercado_cop);
+      if (!accionesRes.ok) throw new Error(accionesData.error || `No se pudo valorar la cartera de acciones (HTTP ${accionesRes.status}).`);
+      const stockValues = ['usa', 'colombia', 'europa'].map(market => accionesData[market]?.valor_mercado_cop);
       setData({
         saldoBanco: parseFloat(cuentaData.saldo || 0),
         totalEsperado: parseFloat(cuentaData.total_esperado || 0),
