@@ -95,6 +95,69 @@ function pvResolverTasaMora(array $prestamo): float {
     return PV_TASA_MORA_SUPLETORIA_MENSUAL;
 }
 
+function pvCalcularInteresDevengado(
+    array $prestamo,
+    array $pagos,
+    string $fechaCorte,
+    float $saldoCapitalActual
+): float {
+    $fechaInicio = $prestamo['fecha_inicio'];
+    $fechaBase = $fechaInicio;
+    $saldoBase = max(0.0, floatval($prestamo['monto_original']));
+    $pagosDetallados = [];
+    $ultimoPagoLegacy = null;
+
+    foreach ($pagos as $pago) {
+        if (($pago['tipo_pago'] ?? 'cuota') === 'cesion_previa') {
+            continue;
+        }
+        $desglose = floatval($pago['monto_capital'] ?? 0)
+            + floatval($pago['monto_interes'] ?? 0)
+            + floatval($pago['monto_mora'] ?? 0)
+            + floatval($pago['monto_comision'] ?? 0);
+        if ($desglose <= 0.009 && floatval($pago['monto'] ?? 0) > 0) {
+            if ($ultimoPagoLegacy === null || $pago['fecha'] > $ultimoPagoLegacy) {
+                $ultimoPagoLegacy = $pago['fecha'];
+            }
+        } else {
+            $pagosDetallados[] = $pago;
+        }
+    }
+
+    if ($ultimoPagoLegacy !== null) {
+        $fechaBase = max($fechaInicio, $ultimoPagoLegacy);
+        $capitalPosterior = 0.0;
+        foreach ($pagosDetallados as $pago) {
+            if (($pago['fecha'] ?? '') >= $fechaBase) {
+                $capitalPosterior += max(0.0, floatval($pago['monto_capital'] ?? 0));
+            }
+        }
+        $saldoBase = min(
+            max(0.0, floatval($prestamo['monto_original'])),
+            max(0.0, $saldoCapitalActual + $capitalPosterior)
+        );
+    }
+
+    $saldo = $saldoBase;
+    $interesPendiente = 0.0;
+    $cursor = $fechaBase;
+    $tasaDiaria = max(0.0, floatval($prestamo['tasa_mensual'] ?? 0)) / 100.0 / PV_DIAS_COMERCIALES_MES;
+
+    foreach ($pagosDetallados as $pago) {
+        $fechaPago = $pago['fecha'] ?? $fechaBase;
+        if ($fechaPago < $fechaBase || $fechaPago > $fechaCorte) {
+            continue;
+        }
+        $interesPendiente += $saldo * $tasaDiaria * pvDiffDays($cursor, $fechaPago);
+        $interesPendiente = max(0.0, $interesPendiente - max(0.0, floatval($pago['monto_interes'] ?? 0)));
+        $saldo = max(0.0, $saldo - max(0.0, floatval($pago['monto_capital'] ?? 0)));
+        $cursor = $fechaPago;
+    }
+
+    $interesPendiente += $saldo * $tasaDiaria * pvDiffDays($cursor, $fechaCorte);
+    return round(max(0.0, $interesPendiente), 2);
+}
+
 /**
  * Construye tabla de amortización para modalidades con calendario definido ('amortizacion' o 'pago_unico').
  */
@@ -390,7 +453,15 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
                 if ($extraPago > 0.01 && ($pg['estrategia_abono'] ?? 'ninguna') !== 'ninguna') {
                     $estrategiaActiva = $pg['estrategia_abono'];
                 }
-                $pagadoACuotas += max(0.0, floatval($pg['monto']) - floatval($pg['monto_mora'] ?? 0) - $extraPago);
+                $tipoPg = $pg['tipo_pago'] ?? 'cuota';
+                $cuotaAplicada = floatval($pg['monto_cuota_aplicado'] ?? 0);
+                if ($cuotaAplicada <= 0.01 && !in_array($tipoPg, ['abono_capital', 'liquidacion'], true)) {
+                    $cuotaAplicada = floatval($pg['monto']) - floatval($pg['monto_mora'] ?? 0) - $extraPago;
+                }
+                $pagadoACuotas += max(
+                    0.0,
+                    $cuotaAplicada
+                );
             }
 
             // Aplicar pagos ordinarios a la tabla
@@ -409,9 +480,13 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
                 }
             }
 
-            // Si hubo abonos extraordinarios a capital, regenerar cuotas pendientes desde $cuotaActualIndex
+            // Recalcular el saldo restante conservando las fechas de vencimiento originales.
             $saldoCapitalReal = max(0.0, $monto - $capitalPagado);
-            if ($extraCap > 0.01 && $saldoCapitalReal > 0.01 && $modalidad === 'amortizacion') {
+            $saldoTablaEnCorte = $cuotaActualIndex === 0
+                ? $monto
+                : (isset($tabla[$cuotaActualIndex - 1]) ? floatval($tabla[$cuotaActualIndex - 1]['saldo_restante']) : $saldoCapitalReal);
+            $requiereReajuste = abs($saldoCapitalReal - $saldoTablaEnCorte) > 0.01;
+            if (($extraCap > 0.01 || $requiereReajuste) && $saldoCapitalReal > 0.01 && $modalidad === 'amortizacion') {
                 $cuotasRestantesOriginales = max(1, count($tabla) - $cuotaActualIndex);
                 $nNuevas = $cuotasRestantesOriginales;
                 if ($estrategiaActiva === 'reducir_plazo' && $cuota > 0) {
@@ -436,7 +511,6 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
                 }
                 $tabla = array_merge($prefijo, $sufijo);
                 $cuota = $nuevaTablaRes['cuota'];
-                $abonoCuotaActual = 0.0;
             }
         } else {
             // Mantener pagos legacy en la tabla y separar los abonos extra ya identificados.
@@ -522,6 +596,11 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
     $pendienteCuota = $proximaCuota ? max(0.0, floatval($proximaCuota['cuota_total']) - $abonoCuotaActual) : 0.0;
     $inicioPeriodo = $cuotaActualIndex === 0 ? $fechaInicio : pvAddPeriodo($fechaInicio, $cuotaActualIndex, $periodicidad);
     $diasPeriodoActual = pvDiffDays($inicioPeriodo, $fechaEvaluacion);
+    $saldoBaseCuota = $cuotaActualIndex === 0
+        ? $monto
+        : (isset($tabla[$cuotaActualIndex - 1]) ? floatval($tabla[$cuotaActualIndex - 1]['saldo_restante']) : $saldoCapital);
+    $capitalPagadoPeriodo = max(0.0, $saldoBaseCuota - $saldoCapital);
+    $interesCorrientePendiente = pvCalcularInteresDevengado($prestamo, $pagosNormalizados, $fechaEvaluacion, $saldoCapital);
 
     // Liquidación anticipada a la fecha de corte
     $comisionPorCobrar = ($comisionTipo === 'descontada') ? 0.0 : $comision;
@@ -551,7 +630,7 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
     }
 
     if ($todosConDesglose && !empty($pagosNormalizados)) {
-        $interesLiquidacion = max(0.0, $intProrrat + max(0.0, $comisionPorCobrar - $comisionPagada));
+        $interesLiquidacion = max(0.0, $interesCorrientePendiente + max(0.0, $comisionPorCobrar - $comisionPagada));
         $montoLiquidacion = max(0.0, $saldoCapital + $interesLiquidacion);
     } else {
         $totalDeudaAbsoluta = $monto + $comisionPorCobrar + $sumPureInt + $intProrrat;
@@ -640,6 +719,8 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
         'monto_liquidacion' => round($montoLiquidacion, 2),
         'total_programado' => $totalProgramado,
         'abono_cuota_actual' => round($abonoCuotaActual, 2),
+        'capital_pagado_periodo' => round($capitalPagadoPeriodo, 2),
+        'interes_corriente_pendiente' => $interesCorrientePendiente,
         'dias_desde_inicio' => $diasDesdeInicio,
         'proxima_cuota' => $modalidad === 'solo_interes' ? null : $proximaCuota,
         'pendiente_cuota' => $modalidad === 'solo_interes' ? 0.0 : round($pendienteCuota, 2),
@@ -716,11 +797,12 @@ function pvCalcularDesglosePago(
     if ($tipoPago === 'abono_capital') {
         $mora = min($montoPago, floatval($estadoActual['interes_mora']));
         $rem = round($montoPago - $mora, 2);
-        $capital = min($rem, $saldoCapital);
-        $interes = round(max(0.0, $rem - $capital), 2);
+        $interes = min($rem, floatval($estadoActual['interes_corriente_pendiente'] ?? 0));
+        $capital = min(round($rem - $interes, 2), $saldoCapital);
         return [
             'monto_capital' => round($capital, 2),
             'monto_abono_extra' => round($capital, 2),
+            'monto_cuota_aplicado' => 0.0,
             'monto_interes' => round($interes, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -737,6 +819,7 @@ function pvCalcularDesglosePago(
         return [
             'monto_capital' => round($capital, 2),
             'monto_abono_extra' => 0.0,
+            'monto_cuota_aplicado' => 0.0,
             'monto_interes' => round($interesLiq + $extraInt, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -749,16 +832,14 @@ function pvCalcularDesglosePago(
 
     $modalidad = $prestamo['modalidad'] ?? 'amortizacion';
     if ($modalidad === 'solo_interes') {
-        $interesCuota = floatval($estadoActual['cuota']);
-        $yaAbonado = floatval($estadoActual['abono_cuota_actual']);
-        $interesPendiente = max(0.0, $interesCuota - $yaAbonado);
-        $montoCuota = min($rem, $interesPendiente);
-        $interes = $montoCuota;
-        $capitalExtra = min(round($rem - $montoCuota, 2), $saldoCapital);
+        $interesPendiente = floatval($estadoActual['interes_corriente_pendiente'] ?? $estadoActual['cuota']);
+        $interes = min($rem, $interesPendiente);
+        $capitalExtra = min(round($rem - $interes, 2), $saldoCapital);
         $capital = $capitalExtra;
         return [
             'monto_capital' => round($capital, 2),
             'monto_abono_extra' => round($capitalExtra, 2),
+            'monto_cuota_aplicado' => round(min($rem, $interesPendiente), 2),
             'monto_interes' => round($interes, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -772,6 +853,7 @@ function pvCalcularDesglosePago(
         return [
             'monto_capital' => round($capital, 2),
             'monto_abono_extra' => round($capital, 2),
+            'monto_cuota_aplicado' => 0.0,
             'monto_interes' => round($interes, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -779,20 +861,22 @@ function pvCalcularDesglosePago(
     }
 
     $yaAbonado = floatval($estadoActual['abono_cuota_actual']);
-    $interesCuota = floatval($prox['interes']);
-    $interesPendienteCuota = max(0.0, $interesCuota - min($yaAbonado, $interesCuota));
-    $capitalPagadoCuota = max(0.0, $yaAbonado - $interesCuota);
-    $capitalPendienteCuota = max(0.0, floatval($prox['capital']) - $capitalPagadoCuota);
     $cuotaPendiente = max(0.0, floatval($estadoActual['pendiente_cuota'] ?? ($prox['cuota_total'] - $yaAbonado)));
     $montoCuota = min($rem, $cuotaPendiente);
-    $interes = min($montoCuota, $interesPendienteCuota);
-    $capitalCuota = min(round($montoCuota - $interes, 2), $capitalPendienteCuota);
-    $capitalExtra = min(round($rem - $montoCuota, 2), max(0.0, $saldoCapital - $capitalCuota));
-    $capital = $capitalCuota + $capitalExtra;
+    $interesPendiente = floatval($estadoActual['interes_corriente_pendiente'] ?? $prox['interes']);
+    $interes = min($rem, $interesPendiente);
+    $capital = min(round($rem - $interes, 2), $saldoCapital);
+    $capitalPagadoCuota = max(0.0, floatval($estadoActual['capital_pagado_periodo'] ?? 0));
+    $capitalProgramado = floatval($prox['capital']);
+    $capitalDesdeCuota = max(0.0, $montoCuota - min($montoCuota, $interesPendiente));
+    $capitalExtraCuota = max(0.0, $capitalDesdeCuota - max(0.0, $capitalProgramado - $capitalPagadoCuota));
+    $capitalFueraCuota = max(0.0, $capital - $capitalDesdeCuota);
+    $capitalExtra = min($capital, $capitalExtraCuota + $capitalFueraCuota);
 
     return [
         'monto_capital' => round($capital, 2),
         'monto_abono_extra' => round($capitalExtra, 2),
+        'monto_cuota_aplicado' => round($montoCuota, 2),
         'monto_interes' => round($interes, 2),
         'monto_mora' => round($mora, 2),
         'monto_comision' => 0.0,

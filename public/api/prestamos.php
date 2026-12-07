@@ -172,6 +172,7 @@ function ensureTables(): void {
         estrategia_abono ENUM('ninguna','reducir_plazo','reducir_cuota') NOT NULL DEFAULT 'ninguna',
         monto_capital DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         monto_abono_extra DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        monto_cuota_aplicado DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         monto_interes DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         monto_mora DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         monto_comision DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -188,6 +189,7 @@ function ensureTables(): void {
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN estrategia_abono ENUM('ninguna','reducir_plazo','reducir_cuota') NOT NULL DEFAULT 'ninguna' AFTER tipo_pago");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_capital DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER estrategia_abono");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_abono_extra DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_capital");
+    safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_cuota_aplicado DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_abono_extra");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_interes DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_capital");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_mora DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_interes");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_comision DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_mora");
@@ -352,7 +354,7 @@ function getPreviewPago(int $id, ?string $montoRaw, ?string $fecha): void {
         ? 'liquidacion'
         : 'cuota';
     $desglose = pvCalcularDesglosePago($prestamo, $estado, $monto, $tipoPago);
-    $tieneCuota = ($monto - $desglose['monto_mora'] - $desglose['monto_abono_extra']) > 0.01;
+    $tieneCuota = $desglose['monto_cuota_aplicado'] > 0.01;
     $tieneAbonoExtra = $desglose['monto_abono_extra'] > 0.01;
     if ($tipoPago !== 'liquidacion') {
         $tipoPago = $tieneCuota && $tieneAbonoExtra
@@ -364,7 +366,7 @@ function getPreviewPago(int $id, ?string $montoRaw, ?string $fecha): void {
         'monto_solicitado' => $monto,
         'fecha' => $fecha,
         'tipo_pago' => $tipoPago,
-        'monto_cuota' => round(max(0.0, $monto - $desglose['monto_mora'] - $desglose['monto_abono_extra']), 2),
+        'monto_cuota' => $desglose['monto_cuota_aplicado'],
         'monto_capital_cuota' => round(max(0.0, $desglose['monto_capital'] - $desglose['monto_abono_extra']), 2),
         'monto_capital' => $desglose['monto_capital'],
         'monto_abono_extra' => $desglose['monto_abono_extra'],
@@ -1161,7 +1163,7 @@ function addPago(array $data): void {
 
         $desglose = pvCalcularDesglosePago($prestamo, $estadoPrevio, $monto, $tipoPago);
         if ($tipoPago !== 'liquidacion' && $tipoPago !== 'abono_capital') {
-            $tieneCuota = ($monto - $desglose['monto_mora'] - $desglose['monto_abono_extra']) > 0.01;
+            $tieneCuota = $desglose['monto_cuota_aplicado'] > 0.01;
             $tieneAbonoExtra = $desglose['monto_abono_extra'] > 0.01;
             $tipoPago = $tieneCuota && $tieneAbonoExtra
                 ? 'mixto'
@@ -1192,9 +1194,9 @@ function addPago(array $data): void {
 
         $stmt = $pdo->prepare("INSERT INTO prestamo_pagos (
             user_id, prestamo_id, monto, tipo_pago, estrategia_abono,
-            monto_capital, monto_abono_extra, monto_interes, monto_mora, monto_comision,
+            monto_capital, monto_abono_extra, monto_cuota_aplicado, monto_interes, monto_mora, monto_comision,
             mov_capital_id, mov_interes_id, fecha, notas
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
         $stmt->execute([
             $userId,
             $prestamoId,
@@ -1203,6 +1205,7 @@ function addPago(array $data): void {
             $estrategiaAbono,
             $desglose['monto_capital'],
             $desglose['monto_abono_extra'],
+            $desglose['monto_cuota_aplicado'],
             $desglose['monto_interes'],
             $desglose['monto_mora'],
             $desglose['monto_comision'],

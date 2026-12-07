@@ -14,6 +14,7 @@
 - Use `import.meta.env.PUBLIC_API_URL` for any API call. Never hardcode URLs.
 - Sensitive credentials (`DB_HOST`, `DB_NAME`, tokens, etc.) must live in `.env` and be loaded via `parse_ini_file()` in PHP. Never commit secrets.
 - Keep components focused: one responsibility per file, reusable where possible.
+3. **Control de Versiones**: Realizar un `git commit` descriptivo después de cada cambio o conjunto de cambios funcionales.
 
 ## Patterns to Follow
 - **State management:** Props/context flow from `AdminAuth → AdminPanel → Section`. Avoid global state libraries unless justified.
