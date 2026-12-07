@@ -1124,8 +1124,9 @@ function addPago(array $data): void {
     $prestamoId = intval($data['prestamo_id']);
     $monto = round(floatval($data['monto']), 2);
     $fecha = !empty($data['fecha']) ? $data['fecha'] : date('Y-m-d');
-    $tipoPago = in_array($data['tipo_pago'] ?? 'cuota', ['cuota', 'abono_capital', 'liquidacion'], true)
-        ? $data['tipo_pago'] : 'cuota';
+    $tipoPagoSolicitado = $data['tipo_pago'] ?? 'cuota';
+    $tipoPago = in_array($tipoPagoSolicitado, ['cuota', 'abono_capital', 'liquidacion'], true)
+        ? $tipoPagoSolicitado : 'cuota';
     $estrategiaSolicitada = in_array($data['estrategia_abono'] ?? 'reducir_plazo', ['reducir_plazo', 'reducir_cuota'], true)
     ? ($data['estrategia_abono'] ?? 'reducir_plazo') : 'reducir_plazo';
 
