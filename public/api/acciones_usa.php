@@ -29,6 +29,8 @@ if ($method === 'GET') {
     $data = json_decode(file_get_contents('php://input'), true) ?? [];
     if (($data['action'] ?? '') === 'dividendo') {
         addDividend($pdo, $userId, $data);
+    } elseif (($data['action'] ?? '') === 'migrar_legado') {
+        migrateLegacyInvestment($pdo, $userId, $data);
     } elseif (($data['action'] ?? '') === 'operacion') {
         addTrade($pdo, $userId, $data);
     } else {
@@ -232,6 +234,145 @@ function getMarketQuote($pdo, $symbol, $currency, $forceRefresh = false) {
         return [(float)$cached['precio'], $cached['actualizado_en'], 'No se pudo actualizar la cotización; se muestra la última guardada.'];
     }
     return [null, null, 'No se pudo obtener una cotización para ' . $symbol . '.'];
+}
+
+function migrateLegacyInvestment($pdo, $userId, $data) {
+    $legacyIdInput = $data['legacy_id'] ?? null;
+    $accountInput = $data['account_id'] ?? null;
+    $symbolInput = $data['simbolo'] ?? '';
+    $nameInput = $data['empresa'] ?? '';
+    $marketInput = $data['mercado'] ?? '';
+    $currencyInput = $data['moneda'] ?? '';
+    $legacyId = is_numeric($legacyIdInput) ? (int)$legacyIdInput : 0;
+    $accountId = is_numeric($accountInput) ? (int)$accountInput : 0;
+    $symbol = is_string($symbolInput) ? strtoupper(trim($symbolInput)) : '';
+    $name = is_string($nameInput) ? trim($nameInput) : '';
+    $market = is_string($marketInput) ? strtolower(trim($marketInput)) : '';
+    $currency = is_string($currencyInput) ? strtoupper(trim($currencyInput)) : '';
+
+    if ($legacyId <= 0 || $accountId <= 0 || !preg_match('/^[A-Z0-9.^-]{1,12}$/', $symbol) ||
+        $name === '' || strlen($name) > 120 || !isMarketCurrency($market, $currency)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Completa el ticker, empresa, mercado, moneda y cuenta con valores válidos.']);
+        return;
+    }
+
+    $account = $pdo->prepare("SELECT moneda FROM cuenta_cuentas WHERE id = ? AND user_id = ?");
+    $account->execute([$accountId, $userId]);
+    if ($account->fetchColumn() !== $currency) {
+        http_response_code(400);
+        echo json_encode(['error' => "Selecciona una cuenta en {$currency}."]);
+        return;
+    }
+
+    try {
+        $rateCop = getExchangeRate($pdo, $currency, 'COP');
+        $pdo->beginTransaction();
+
+        $legacyQuery = $pdo->prepare("SELECT * FROM inversiones
+            WHERE id = ? AND user_id = ? AND categoria = 'Acciones en Bolsa' FOR UPDATE");
+        $legacyQuery->execute([$legacyId, $userId]);
+        $legacy = $legacyQuery->fetch(PDO::FETCH_ASSOC);
+        if (!$legacy) throw new InvalidArgumentException('No se encontró esa inversión antigua.');
+
+        $existing = $pdo->prepare("SELECT id FROM acciones_usa_migraciones_legacy WHERE user_id = ? AND inversion_id = ?");
+        $existing->execute([$userId, $legacyId]);
+        if ($existing->fetchColumn()) throw new InvalidArgumentException('Esta inversión ya fue migrada.');
+
+        $quantityInput = $data['cantidad'] ?? $legacy['cantidad'];
+        $quantity = is_numeric($quantityInput) ? (float)$quantityInput : 0;
+        $purchaseDate = (string)($legacy['fecha'] ?? '');
+        if ($quantity <= 0 || !isValidTradeDate($purchaseDate)) {
+            throw new InvalidArgumentException('La inversión necesita una cantidad mayor a cero y una fecha de compra válida.');
+        }
+
+        $expenses = $pdo->prepare("SELECT COALESCE(SUM(monto), 0) FROM inversion_gastos WHERE inversion_id = ? AND user_id = ?");
+        $expenses->execute([$legacyId, $userId]);
+        $costCop = (float)$legacy['monto'] + (float)$legacy['costo_operativo'] + (float)$expenses->fetchColumn();
+        if ($costCop <= 0) throw new InvalidArgumentException('El costo de compra total debe ser mayor a cero.');
+
+        $purchaseAmount = $costCop / $rateCop;
+        $purchasePrice = round($purchaseAmount / $quantity, 8);
+        if ($purchasePrice <= 0) throw new InvalidArgumentException('No se pudo calcular un precio de compra válido.');
+
+        $isSold = $legacy['estado'] === 'vendido';
+        $salePrice = null;
+        $saleFee = null;
+        $saleDate = null;
+        $saleAmountCop = null;
+        if ($isSold) {
+            $saleGrossInput = $data['precio_venta'] ?? $legacy['precio_venta'];
+            $saleFeeInput = $data['costo_operativo_venta'] ?? $legacy['costo_operativo_venta'];
+            $saleDateInput = $data['fecha_venta'] ?? $legacy['fecha_venta'];
+            $saleGrossCop = is_numeric($saleGrossInput) ? (float)$saleGrossInput : 0;
+            $saleFeeCop = is_numeric($saleFeeInput) ? (float)$saleFeeInput : -1;
+            $saleDate = is_string($saleDateInput) ? $saleDateInput : '';
+            if ($saleGrossCop <= 0 || $saleFeeCop < 0 || $saleFeeCop >= $saleGrossCop ||
+                !isValidTradeDate($saleDate) || $saleDate < $purchaseDate) {
+                throw new InvalidArgumentException('La inversión liquidada necesita precio, costos de venta y fecha válidos; la fecha de venta no puede ser anterior a la compra.');
+            }
+            $salePrice = round(($saleGrossCop / $rateCop) / $quantity, 8);
+            $saleFee = round(($saleFeeCop / $rateCop), 8);
+            $saleAmountCop = round($saleGrossCop - $saleFeeCop, 2);
+        }
+
+        $dividendsQuery = $pdo->prepare("SELECT id, monto, fecha, notas FROM dividendos
+            WHERE inversion_id = ? AND user_id = ? ORDER BY fecha, id FOR UPDATE");
+        $dividendsQuery->execute([$legacyId, $userId]);
+        $legacyDividends = $dividendsQuery->fetchAll(PDO::FETCH_ASSOC);
+
+        $pdo->prepare("INSERT INTO acciones_usa_migraciones_legacy
+            (user_id, inversion_id, account_id, mercado, moneda, simbolo) VALUES (?, ?, ?, ?, ?, ?)")
+            ->execute([$userId, $legacyId, $accountId, $market, $currency, $symbol]);
+
+        $tradeInsert = $pdo->prepare("INSERT INTO acciones_usa_operaciones
+            (user_id, account_id, mercado, moneda, simbolo, empresa, tipo, cantidad, precio, comision, monto_cop, tasa_cop, fecha)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $tradeInsert->execute([
+            $userId, $accountId, $market, $currency, $symbol, $name,
+            'compra', $quantity, $purchasePrice, 0, round($costCop, 2), $rateCop, $purchaseDate
+        ]);
+        if ($isSold) {
+            $tradeInsert->execute([
+                $userId, $accountId, $market, $currency, $symbol, $name,
+                'venta', $quantity, $salePrice, $saleFee, $saleAmountCop, $rateCop, $saleDate
+            ]);
+        }
+
+        $dividendInsert = $pdo->prepare("INSERT INTO acciones_usa_dividendos
+            (user_id, account_id, mercado, moneda, simbolo, bruto_usd, retencion_usd, neto_usd, monto_cop, tasa_usd_cop, fecha, notas)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)");
+        foreach ($legacyDividends as $dividend) {
+            $amountCop = (float)$dividend['monto'];
+            if ($amountCop <= 0) continue;
+            $amount = round($amountCop / $rateCop, 2);
+            $dividendDate = $dividend['fecha'] ?: $purchaseDate;
+            $notes = trim('Migrado desde Portafolio General; registro #' . $dividend['id'] . ' ' . (string)($dividend['notas'] ?? ''));
+            $dividendInsert->execute([
+                $userId, $accountId, $market, $currency, $symbol, $amount, $amount,
+                round($amountCop, 2), $rateCop, $dividendDate, $notes
+            ]);
+        }
+
+        $pdo->commit();
+        http_response_code(201);
+        echo json_encode([
+            'success' => true,
+            'operaciones_migradas' => $isSold ? 2 : 1,
+            'dividendos_migrados' => count(array_filter($legacyDividends, fn($item) => (float)$item['monto'] > 0)),
+            'tipo_cambio_cop' => $rateCop
+        ]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($e instanceof InvalidArgumentException) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
+            return;
+        }
+        error_log('Error al migrar una acción heredada: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['error' => 'No se pudo completar la migración de la inversión.']);
+    }
 }
 
 function addTrade($pdo, $userId, $data) {

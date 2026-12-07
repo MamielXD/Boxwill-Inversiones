@@ -204,8 +204,12 @@ function obtenerAccionesLegacy() {
     $userId = $_SESSION['user_id'];
     try {
         $stmt = $pdo->prepare("SELECT i.*,
-            (SELECT COALESCE(SUM(monto), 0) FROM dividendos d WHERE d.inversion_id = i.id AND d.user_id = i.user_id) AS total_dividendos
+            (SELECT COALESCE(SUM(monto), 0) FROM dividendos d WHERE d.inversion_id = i.id AND d.user_id = i.user_id) AS total_dividendos,
+            (SELECT COALESCE(SUM(monto), 0) FROM inversion_gastos g WHERE g.inversion_id = i.id AND g.user_id = i.user_id) AS total_gastos_detallados,
+            m.id AS migracion_id, m.mercado AS migracion_mercado, m.moneda AS migracion_moneda,
+            m.simbolo AS migracion_simbolo
             FROM inversiones i
+            LEFT JOIN acciones_usa_migraciones_legacy m ON m.inversion_id = i.id AND m.user_id = i.user_id
             WHERE i.user_id = ? AND i.categoria = 'Acciones en Bolsa'
             ORDER BY i.fecha DESC, i.id DESC");
         $stmt->execute([$userId]);
@@ -221,42 +225,44 @@ function obtenerMetricas() {
     $userId = $_SESSION['user_id'];
     try {
         // Gastos detallados por estado (Filtrar por user_id)
-        $stmtGAct = $pdo->prepare("SELECT SUM(g.monto) FROM inversion_gastos g JOIN inversiones i ON g.inversion_id = i.id WHERE i.estado = 'activo' AND i.user_id = ?");
+        $stmtGAct = $pdo->prepare("SELECT SUM(g.monto) FROM inversion_gastos g JOIN inversiones i ON g.inversion_id = i.id WHERE i.estado = 'activo' AND i.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'");
         $stmtGAct->execute([$userId]);
         $gastosDetActivos = floatval($stmtGAct->fetchColumn() ?? 0);
         
-        $stmtGVen = $pdo->prepare("SELECT SUM(g.monto) FROM inversion_gastos g JOIN inversiones i ON g.inversion_id = i.id WHERE i.estado = 'vendido' AND i.user_id = ?");
+        $stmtGVen = $pdo->prepare("SELECT SUM(g.monto) FROM inversion_gastos g JOIN inversiones i ON g.inversion_id = i.id WHERE i.estado = 'vendido' AND i.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'");
         $stmtGVen->execute([$userId]);
         $gastosDetVendidos = floatval($stmtGVen->fetchColumn() ?? 0);
 
         // Capital Vivo (Monto base + Costo compra + Gastos detallados) - costo_operativo_venta no aplica para activos
-        $stmt = $pdo->prepare("SELECT SUM(monto + COALESCE(costo_operativo, 0)) as total FROM inversiones WHERE estado = 'activo' AND user_id = ?");
+        $stmt = $pdo->prepare("SELECT SUM(monto + COALESCE(costo_operativo, 0)) as total FROM inversiones WHERE estado = 'activo' AND user_id = ? AND COALESCE(categoria, '') <> 'Acciones en Bolsa'");
         $stmt->execute([$userId]);
         $capitalVivo = floatval($stmt->fetch()['total'] ?? 0) + $gastosDetActivos;
 
         // Valor Actual Vivo
-        $stmt = $pdo->prepare("SELECT SUM(COALESCE(valor_actual, monto + COALESCE(costo_operativo, 0))) as total FROM inversiones WHERE estado = 'activo' AND user_id = ?");
+        $stmt = $pdo->prepare("SELECT SUM(COALESCE(valor_actual, monto + COALESCE(costo_operativo, 0))) as total FROM inversiones WHERE estado = 'activo' AND user_id = ? AND COALESCE(categoria, '') <> 'Acciones en Bolsa'");
         $stmt->execute([$userId]);
         $valorActualVivo = floatval($stmt->fetch()['total'] ?? 0) + $gastosDetActivos;
         
         // Ganancia en Ventas (costo total = monto + costo_op_compra + costo_op_venta + gastos det.)
-        $stmt = $pdo->prepare("SELECT SUM(precio_venta) as v, SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0) - COALESCE(valor_transferido, 0)) as c FROM inversiones WHERE estado = 'vendido' AND user_id = ?");
+        $stmt = $pdo->prepare("SELECT SUM(precio_venta) as v, SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0) - COALESCE(valor_transferido, 0)) as c FROM inversiones WHERE estado = 'vendido' AND user_id = ? AND COALESCE(categoria, '') <> 'Acciones en Bolsa'");
         $stmt->execute([$userId]);
         $ventas = $stmt->fetch();
         $ventasTotales = floatval($ventas['v'] ?? 0);
         $gananciaVentas = $ventasTotales - (floatval($ventas['c'] ?? 0) + $gastosDetVendidos);
 
         // Ganancia en Ventas, filtrada SOLO a categoría 'Acciones en Bolsa' (para la card de portafolio bursátil)
-        $stmtGastosDetBolsaVen = $pdo->prepare("SELECT SUM(g.monto) FROM inversion_gastos g JOIN inversiones i ON g.inversion_id = i.id WHERE i.estado = 'vendido' AND i.categoria = 'Acciones en Bolsa' AND i.user_id = ?");
+        $stmtGastosDetBolsaVen = $pdo->prepare("SELECT SUM(g.monto) FROM inversion_gastos g JOIN inversiones i ON g.inversion_id = i.id WHERE i.estado = 'vendido' AND i.categoria = 'Acciones en Bolsa' AND i.user_id = ? AND NOT EXISTS (SELECT 1 FROM acciones_usa_migraciones_legacy m WHERE m.user_id = i.user_id AND m.inversion_id = i.id)");
         $stmtGastosDetBolsaVen->execute([$userId]);
         $gastosDetBolsaVendidos = floatval($stmtGastosDetBolsaVen->fetchColumn() ?? 0);
 
-        $stmtBolsa = $pdo->prepare("SELECT SUM(precio_venta) as v, SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0)) as c FROM inversiones WHERE estado = 'vendido' AND categoria = 'Acciones en Bolsa' AND user_id = ?");
+        $stmtBolsa = $pdo->prepare("SELECT SUM(precio_venta) as v, SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0)) as c FROM inversiones i WHERE estado = 'vendido' AND categoria = 'Acciones en Bolsa' AND user_id = ? AND NOT EXISTS (SELECT 1 FROM acciones_usa_migraciones_legacy m WHERE m.user_id = i.user_id AND m.inversion_id = i.id)");
         $stmtBolsa->execute([$userId]);
         $ventasBolsa = $stmtBolsa->fetch();
         $gananciaVentasBolsa = floatval($ventasBolsa['v'] ?? 0) - (floatval($ventasBolsa['c'] ?? 0) + $gastosDetBolsaVendidos);
 
-        $stmt = $pdo->prepare("SELECT SUM(monto) as total FROM dividendos WHERE user_id = ?");
+        $stmt = $pdo->prepare("SELECT SUM(d.monto) as total FROM dividendos d
+            JOIN inversiones i ON i.id = d.inversion_id AND i.user_id = d.user_id
+            WHERE d.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'");
         $stmt->execute([$userId]);
         $totalDiv = floatval($stmt->fetch()['total'] ?? 0);
 
@@ -265,6 +271,7 @@ function obtenerMetricas() {
             SELECT SUM(d.monto) FROM dividendos d
             JOIN inversiones i ON d.inversion_id = i.id
             WHERE i.categoria = 'Acciones en Bolsa' AND d.user_id = ?
+                AND NOT EXISTS (SELECT 1 FROM acciones_usa_migraciones_legacy m WHERE m.user_id = i.user_id AND m.inversion_id = i.id)
         ");
         $stmtDivBolsa->execute([$userId]);
         $totalDivBolsa = floatval($stmtDivBolsa->fetchColumn() ?? 0);
@@ -317,7 +324,7 @@ function obtenerMetricas() {
                 )
             ) as ganancia
             FROM inversiones i
-            WHERE estado = 'vendido' 
+            WHERE estado = 'vendido' AND COALESCE(categoria, '') <> 'Acciones en Bolsa'
             AND user_id = ? 
             AND DATE_FORMAT(fecha_venta, '%Y-%m') = DATE_FORMAT(CURRENT_DATE, '%Y-%m')
         ");
@@ -325,10 +332,10 @@ function obtenerMetricas() {
         $gananciaVentasMes = floatval($stmtVenMes->fetchColumn() ?? 0);
 
         $stmtDivMes = $pdo->prepare("
-            SELECT SUM(monto) 
-            FROM dividendos 
-            WHERE user_id = ? 
-            AND DATE_FORMAT(fecha, '%Y-%m') = DATE_FORMAT(CURRENT_DATE, '%Y-%m')
+            SELECT SUM(d.monto) FROM dividendos d
+            JOIN inversiones i ON i.id = d.inversion_id AND i.user_id = d.user_id
+            WHERE d.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'
+            AND DATE_FORMAT(d.fecha, '%Y-%m') = DATE_FORMAT(CURRENT_DATE, '%Y-%m')
         ");
         $stmtDivMes->execute([$userId]);
         $dividendosMes = floatval($stmtDivMes->fetchColumn() ?? 0);
@@ -379,12 +386,12 @@ function obtenerMetricas() {
             FROM (
                 SELECT categoria, (monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0)) as total 
                 FROM inversiones 
-                WHERE user_id = ?
+                WHERE user_id = ? AND COALESCE(categoria, '') <> 'Acciones en Bolsa'
                 UNION ALL
                 SELECT i.categoria, ig.monto as total 
                 FROM inversion_gastos ig
                 JOIN inversiones i ON ig.inversion_id = i.id
-                WHERE ig.user_id = ?
+                WHERE ig.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'
             ) t 
             GROUP BY categoria
         ");
@@ -397,12 +404,12 @@ function obtenerMetricas() {
             FROM (
                 SELECT categoria, (monto + COALESCE(costo_operativo, 0)) as total 
                 FROM inversiones 
-                WHERE user_id = ? AND estado = 'activo'
+                WHERE user_id = ? AND estado = 'activo' AND COALESCE(categoria, '') <> 'Acciones en Bolsa'
                 UNION ALL
                 SELECT i.categoria, ig.monto as total 
                 FROM inversion_gastos ig
                 JOIN inversiones i ON ig.inversion_id = i.id
-                WHERE ig.user_id = ? AND i.estado = 'activo'
+                WHERE ig.user_id = ? AND i.estado = 'activo' AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'
             ) t 
             GROUP BY categoria
         ");
@@ -415,11 +422,12 @@ function obtenerMetricas() {
             FROM (
                 SELECT DATE_FORMAT(fecha, '%Y-%m') as mes, (monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0)) as total 
                 FROM inversiones 
-                WHERE user_id = ?
+                WHERE user_id = ? AND COALESCE(categoria, '') <> 'Acciones en Bolsa'
                 UNION ALL
-                SELECT DATE_FORMAT(fecha, '%Y-%m') as mes, monto as total 
-                FROM inversion_gastos 
-                WHERE user_id = ?
+                SELECT DATE_FORMAT(ig.fecha, '%Y-%m') as mes, ig.monto as total
+                FROM inversion_gastos ig
+                JOIN inversiones i ON i.id = ig.inversion_id AND i.user_id = ig.user_id
+                WHERE ig.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'
             ) t 
             GROUP BY mes 
             ORDER BY mes ASC
@@ -433,12 +441,12 @@ function obtenerMetricas() {
             FROM (
                 SELECT DATE_FORMAT(fecha, '%Y-%m') as mes, (monto + COALESCE(costo_operativo, 0)) as total 
                 FROM inversiones 
-                WHERE user_id = ? AND estado = 'activo'
+                WHERE user_id = ? AND estado = 'activo' AND COALESCE(categoria, '') <> 'Acciones en Bolsa'
                 UNION ALL
                 SELECT DATE_FORMAT(ig.fecha, '%Y-%m') as mes, ig.monto as total 
                 FROM inversion_gastos ig
                 JOIN inversiones i ON ig.inversion_id = i.id
-                WHERE ig.user_id = ? AND i.estado = 'activo'
+                WHERE ig.user_id = ? AND i.estado = 'activo' AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'
             ) t 
             GROUP BY mes 
             ORDER BY mes ASC
@@ -447,15 +455,15 @@ function obtenerMetricas() {
         $evolucionActiva = $stmtA2->fetchAll(PDO::FETCH_ASSOC);
 
         // Costo histórico total (Para ROI global)
-        $stmtC = $pdo->prepare("SELECT SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0) - COALESCE(valor_transferido, 0)) as total FROM inversiones WHERE user_id = ?");
+        $stmtC = $pdo->prepare("SELECT SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0) - COALESCE(valor_transferido, 0)) as total FROM inversiones WHERE user_id = ? AND COALESCE(categoria, '') <> 'Acciones en Bolsa'");
         $stmtC->execute([$userId]);
         // Sumamos también todos los gastos detallados (activos y vendidos)
-        $stmtGD = $pdo->prepare("SELECT SUM(monto) FROM inversion_gastos WHERE user_id = ?");
+        $stmtGD = $pdo->prepare("SELECT SUM(g.monto) FROM inversion_gastos g JOIN inversiones i ON i.id = g.inversion_id AND i.user_id = g.user_id WHERE g.user_id = ? AND COALESCE(i.categoria, '') <> 'Acciones en Bolsa'");
         $stmtGD->execute([$userId]);
         $costoHistorico = floatval($stmtC->fetchColumn() ?? 0) + floatval($stmtGD->fetchColumn() ?? 0);
         
         // Costo de solo los vendidos (para capital recuperado)
-        $stmtCV = $pdo->prepare("SELECT SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0) - COALESCE(valor_transferido, 0)) as total FROM inversiones WHERE estado = 'vendido' AND user_id = ?");
+        $stmtCV = $pdo->prepare("SELECT SUM(monto + COALESCE(costo_operativo, 0) + COALESCE(costo_operativo_venta, 0) - COALESCE(valor_transferido, 0)) as total FROM inversiones WHERE estado = 'vendido' AND user_id = ? AND COALESCE(categoria, '') <> 'Acciones en Bolsa'");
         $stmtCV->execute([$userId]);
         $costoVendidos = floatval($stmtCV->fetchColumn() ?? 0) + $gastosDetVendidos;
 

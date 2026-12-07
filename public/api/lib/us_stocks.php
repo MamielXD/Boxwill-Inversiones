@@ -42,6 +42,17 @@ function ensureUSStockTables($pdo) {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX user_market_dividend_date (user_id, mercado, fecha, id)
     )");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS acciones_usa_migraciones_legacy (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        inversion_id INT NOT NULL,
+        account_id INT NOT NULL,
+        mercado VARCHAR(16) NOT NULL,
+        moneda CHAR(3) NOT NULL,
+        simbolo VARCHAR(12) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY user_legacy_investment (user_id, inversion_id)
+    )");
 
     foreach ([
         "ALTER TABLE acciones_usa_operaciones ADD COLUMN mercado VARCHAR(16) NOT NULL DEFAULT 'usa' AFTER account_id",

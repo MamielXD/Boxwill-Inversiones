@@ -22,6 +22,7 @@ Sistema integral de gestión de inversiones, préstamos y patrimonio con panel d
 - Gestión de caja, rendimientos y cuentas bancarias integradas.
 - Varias cuentas y balances en COP, USD, EUR, GBP, CHF, DKK, NOK, SEK, PLN, CAD o MXN, con transferencias y conversión de referencia a COP.
 - Seguimiento de acciones y ETFs de USA, Colombia y Europa, con compras/ventas fraccionarias, comisiones, dividendos y valoración en COP.
+- Conversión asistida de registros bursátiles antiguos al módulo de acciones, conservando el historial y sin duplicar movimientos de efectivo.
 - Registro de dividendos de acciones USA con importes brutos, retenciones efectivamente aplicadas y netos acreditados.
 - Gráficos interactivos de distribución y evolución del portafolio.
 

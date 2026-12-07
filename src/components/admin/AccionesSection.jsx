@@ -32,8 +32,14 @@ export default function AccionesSection({ onChanged }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingDividend, setSavingDividend] = useState(false);
+  const [savingMigration, setSavingMigration] = useState(false);
+  const [migrationId, setMigrationId] = useState(null);
   const [error, setError] = useState('');
   const [showDividendForm, setShowDividendForm] = useState(false);
+  const [migrationForm, setMigrationForm] = useState({
+    simbolo: '', empresa: '', cantidad: '', account_id: '',
+    precio_venta: '', costo_operativo_venta: '', fecha_venta: '',
+  });
   const [dividendForm, setDividendForm] = useState({
     simbolo: '', account_id: '', bruto: '', retencion: '0',
     fecha: getLocalDateInput(), notas: '',
@@ -84,8 +90,23 @@ export default function AccionesSection({ onChanged }) {
   useEffect(() => { loadData(); }, [loadData]);
 
   function changeMarket(nextMarket) {
+    setMigrationId(null);
     setMarket(nextMarket);
     setCurrency(MARKET_INFO[nextMarket].currency);
+  }
+
+  function startMigration(item) {
+    setError('');
+    setMigrationId(item.id);
+    setMigrationForm({
+      simbolo: '',
+      empresa: String(item.nombre || '').slice(0, 120),
+      cantidad: item.cantidad || '',
+      account_id: String(accounts[0]?.id || ''),
+      precio_venta: item.precio_venta || '',
+      costo_operativo_venta: item.costo_operativo_venta || '0',
+      fecha_venta: item.fecha_venta || item.fecha || '',
+    });
   }
 
   async function addTrade(event) {
@@ -144,6 +165,39 @@ export default function AccionesSection({ onChanged }) {
     }
   }
 
+  async function migrateLegacy(event, item) {
+    event.preventDefault();
+    setSavingMigration(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_URL}/acciones_usa.php`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'migrar_legado',
+          legacy_id: item.id,
+          mercado: market,
+          moneda: currency,
+          ...migrationForm,
+          cantidad: Number(migrationForm.cantidad),
+          account_id: Number(migrationForm.account_id),
+          precio_venta: Number(migrationForm.precio_venta || 0),
+          costo_operativo_venta: Number(migrationForm.costo_operativo_venta || 0),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo migrar la inversión.');
+      setMigrationId(null);
+      await loadData();
+      if (onChanged) await onChanged();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSavingMigration(false);
+    }
+  }
+
   const positions = portfolio?.posiciones || [];
   const dividendTotals = portfolio?.totales_dividendos || [];
   const grossDividendsCop = dividendTotals.reduce((total, item) => total + Number(item.bruto_cop || 0), 0);
@@ -167,7 +221,7 @@ export default function AccionesSection({ onChanged }) {
             {Object.entries(MARKET_INFO).map(([key, info]) => <option key={key} value={key}>{info.label}</option>)}
           </select>
           {market === 'europa' && (
-            <select aria-label="Moneda europea" value={currency} onChange={event => setCurrency(event.target.value)} style={{ ...S.input, width: 'auto', minWidth: '100px' }}>
+            <select aria-label="Moneda europea" value={currency} onChange={event => { setMigrationId(null); setCurrency(event.target.value); }} style={{ ...S.input, width: 'auto', minWidth: '100px' }}>
               {EUROPE_CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}
             </select>
           )}
@@ -311,22 +365,87 @@ export default function AccionesSection({ onChanged }) {
 
       {legacyPositions.length > 0 && (
         <div className="overflow-x-auto mb-4" style={S.card}>
-          <div className="p-3 text-sm font-medium" style={{ color: 'var(--color-bw-white)', borderBottom: '1px solid var(--color-bw-border)' }}>Posiciones trasladadas desde Portafolio General</div>
-          <div className="p-3 text-xs" style={{ color: 'var(--color-bw-muted)' }}>Se conservaron como registros manuales en COP; no tienen ticker ni cotización automática.</div>
+          <div className="p-3 text-sm font-medium" style={{ color: 'var(--color-bw-white)', borderBottom: '1px solid var(--color-bw-border)' }}>Acciones heredadas del Portafolio General</div>
+          <div className="p-3 text-xs" style={{ color: 'var(--color-bw-muted)' }}>Convierte cada registro indicando su ticker y cuenta. El costo COP original y los dividendos se conservan; no se crean movimientos de efectivo.</div>
           <table className="w-full text-sm">
             <thead><tr className="text-left text-xs" style={{ color: 'var(--color-bw-muted)', borderBottom: '1px solid var(--color-bw-border)' }}>
-              <th className="p-3">Empresa</th><th className="p-3 text-right">Unidades</th><th className="p-3 text-right">Costo</th><th className="p-3 text-right">Valor actual / venta</th><th className="p-3 text-right">Dividendos previos</th><th className="p-3 text-right">Estado</th>
+              <th className="p-3">Empresa</th><th className="p-3 text-right">Unidades</th><th className="p-3 text-right">Costo base</th><th className="p-3 text-right">Valor actual / venta</th><th className="p-3 text-right">Dividendos previos</th><th className="p-3 text-right">Estado</th><th className="p-3 text-right">Acción</th>
             </tr></thead>
-            <tbody>{legacyPositions.map(item => (
-              <tr key={item.id} style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
-                <td className="p-3"><strong style={{ color: 'var(--color-bw-white)' }}>{item.nombre}</strong><div className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Registro {item.fecha} · COP</div></td>
-                <td className="p-3 text-right">{item.cantidad ? quantity(item.cantidad) : '—'}</td>
-                <td className="p-3 text-right">{money(item.monto, 'COP')}</td>
-                <td className="p-3 text-right">{money(item.estado === 'vendido' ? item.precio_venta : (item.valor_actual ?? item.monto), 'COP')}</td>
-                <td className="p-3 text-right">{money(item.total_dividendos, 'COP')}</td>
-                <td className="p-3 text-right">{item.estado === 'vendido' ? 'Liquidada' : 'Activa'}</td>
-              </tr>
-            ))}</tbody>
+            <tbody>{legacyPositions.map(item => {
+              const costBaseCop = Number(item.monto || 0) + Number(item.costo_operativo || 0) + Number(item.total_gastos_detallados || 0);
+              return (
+                <React.Fragment key={item.id}>
+                  <tr style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
+                    <td className="p-3"><strong style={{ color: 'var(--color-bw-white)' }}>{item.nombre}</strong><div className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Registro {item.fecha} · COP</div></td>
+                    <td className="p-3 text-right">{item.cantidad ? quantity(item.cantidad) : '—'}</td>
+                    <td className="p-3 text-right">{money(costBaseCop, 'COP')}</td>
+                    <td className="p-3 text-right">{money(item.estado === 'vendido' ? item.precio_venta : (item.valor_actual ?? item.monto), 'COP')}</td>
+                    <td className="p-3 text-right">{money(item.total_dividendos, 'COP')}</td>
+                    <td className="p-3 text-right">{item.estado === 'vendido' ? 'Liquidada' : 'Activa'}</td>
+                    <td className="p-3 text-right">
+                      {item.migracion_id ? (
+                        <span className="text-xs text-emerald-300">Migrada: {item.migracion_simbolo} · {item.migracion_mercado}</span>
+                      ) : (
+                        <button type="button" onClick={() => startMigration(item)} className="bw-btn-ghost px-2 py-1 text-xs">
+                          {migrationId === item.id ? 'Editando' : 'Convertir'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {migrationId === item.id && (
+                    <tr style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
+                      <td colSpan="7" className="p-4">
+                        <form onSubmit={event => migrateLegacy(event, item)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div>
+                            <label style={S.label}>Ticker de Yahoo Finance</label>
+                            <input required maxLength={12} value={migrationForm.simbolo} onChange={event => setMigrationForm({ ...migrationForm, simbolo: event.target.value.toUpperCase() })} placeholder={MARKET_INFO[market].ticker} style={S.input} />
+                          </div>
+                          <div>
+                            <label style={S.label}>Empresa</label>
+                            <input required maxLength={120} value={migrationForm.empresa} onChange={event => setMigrationForm({ ...migrationForm, empresa: event.target.value })} style={S.input} />
+                          </div>
+                          <div>
+                            <label style={S.label}>Cantidad / fracciones</label>
+                            <input required type="number" min="0.00000001" step="0.00000001" value={migrationForm.cantidad} onChange={event => setMigrationForm({ ...migrationForm, cantidad: event.target.value })} style={S.input} />
+                          </div>
+                          <div>
+                            <label style={S.label}>Cuenta {currency}</label>
+                            <select required value={migrationForm.account_id} onChange={event => setMigrationForm({ ...migrationForm, account_id: event.target.value })} style={S.input}>
+                              <option value="">Selecciona cuenta</option>
+                              {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} · {account.tipo === 'broker' ? 'Broker' : 'Banco'}</option>)}
+                            </select>
+                          </div>
+                          {item.estado === 'vendido' && (
+                            <>
+                              <div>
+                                <label style={S.label}>Precio bruto de venta (COP)</label>
+                                <input required type="number" min="0.01" step="0.01" value={migrationForm.precio_venta} onChange={event => setMigrationForm({ ...migrationForm, precio_venta: event.target.value })} style={S.input} />
+                              </div>
+                              <div>
+                                <label style={S.label}>Costos de venta (COP)</label>
+                                <input required type="number" min="0" step="0.01" value={migrationForm.costo_operativo_venta} onChange={event => setMigrationForm({ ...migrationForm, costo_operativo_venta: event.target.value })} style={S.input} />
+                              </div>
+                              <div>
+                                <label style={S.label}>Fecha de venta</label>
+                                <input required type="date" value={migrationForm.fecha_venta} onChange={event => setMigrationForm({ ...migrationForm, fecha_venta: event.target.value })} style={S.input} />
+                              </div>
+                            </>
+                          )}
+                          <p className="sm:col-span-2 lg:col-span-4 text-xs" style={{ color: 'var(--color-bw-muted)' }}>
+                            El costo de compra COP se convertirá a {currency} con el tipo de cambio actual; el costo COP original y el registro anterior permanecen guardados. {item.estado === 'vendido' ? 'Se importará como compra y venta histórica.' : 'El valor manual actual será sustituido por la cotización del ticker.'} Los dividendos anteriores se copian sin retención, ya que el registro antiguo no guardaba ese dato. No se modifica el saldo de la cuenta.
+                          </p>
+                          {!accounts.length && <p className="sm:col-span-2 lg:col-span-4 text-xs text-yellow-300">Crea primero una cuenta en {currency} desde «Cuentas y balances».</p>}
+                          <div className="sm:col-span-2 lg:col-span-4 flex justify-end gap-2">
+                            <button type="button" onClick={() => setMigrationId(null)} className="bw-btn-ghost px-3 py-2 text-xs">Cancelar</button>
+                            <button type="submit" disabled={savingMigration || !accounts.length} className="bw-btn-primary px-3 py-2 text-xs disabled:opacity-40">{savingMigration ? 'Migrando...' : 'Migrar registro'}</button>
+                          </div>
+                        </form>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              );
+            })}</tbody>
           </table>
         </div>
       )}
