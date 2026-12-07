@@ -51,16 +51,16 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
   const [configForm, setConfigForm]       = useState({ nombre_banco: '', tasa_rendimiento: '', porcentaje_salario: '' });
   const [savingConfig, setSavingConfig]   = useState(false);
 
-  const fetchAll = useCallback(async () => {
+  const fetchAll = useCallback(async (preferredAccountId = '') => {
     try {
       const accountsRes = await fetch(`${API_URL}?action=accounts`, { credentials: 'include' });
       const accountRows = await accountsRes.json();
       if (!accountsRes.ok) throw new Error(accountRows.error || 'Error al cargar las cuentas');
       setAccounts(accountRows);
-      const activeId = accountRows.some(account => String(account.id) === String(selectedAccount))
-        ? String(selectedAccount)
+      const activeId = accountRows.some(account => String(account.id) === String(preferredAccountId))
+        ? String(preferredAccountId)
         : String(accountRows[0]?.id || '');
-      setSelectedAccount(activeId);
+      setSelectedAccount(current => current === activeId ? current : activeId);
       if (!activeId) throw new Error('No hay cuentas disponibles.');
       const [mRes, movRes] = await Promise.all([
         fetch(`${API_URL}?action=metrics&account_id=${activeId}`, { credentials: 'include' }),
@@ -79,9 +79,9 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       alert(e.message);
     }
     finally { setLoading(false); }
-  }, [onTasaChange, onChanged, selectedAccount]);
+  }, [onTasaChange, onChanged]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => { fetchAll(selectedAccount); }, [fetchAll, selectedAccount]);
 
   async function handleAdd() {
     if (!formData.monto) return alert('Monto obligatorio');
@@ -95,7 +95,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       if (!res.ok) { const e = await res.json(); throw new Error(e.error); }
       setShowForm(null);
       setFormData({ monto: '', fecha: '', notas: '', inversion_ref: '' });
-      await fetchAll();
+      await fetchAll(selectedAccount);
     } catch (e) { alert(e.message); }
     finally { setSaving(false); }
   }
@@ -103,7 +103,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
   async function handleDelete(id) {
     if (!confirm('¿Eliminar este movimiento?')) return;
     await fetch(API_URL, { method: 'DELETE', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-    await fetchAll();
+    await fetchAll(selectedAccount);
   }
 
   function startEditMov(m) {
@@ -122,7 +122,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Error al editar'); }
       setEditingMovId(null);
-      await fetchAll();
+      await fetchAll(selectedAccount);
     } catch (e) { alert(e.message); }
     finally { setSavingEdit(false); }
   }
@@ -137,7 +137,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Error al convertir'); }
       setConvertingId(null);
-      await fetchAll();
+      await fetchAll(selectedAccount);
     } catch (e) { alert(e.message); }
     finally { setSavingConvert(false); }
   }
@@ -157,7 +157,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error); }
       setEditingConfig(false);
-      await fetchAll();
+      await fetchAll(selectedAccount);
     } catch (e) { alert(e.message); }
     finally { setSavingConfig(false); }
   }
@@ -173,8 +173,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       if (!res.ok) throw new Error(result.error || 'No se pudo crear la cuenta.');
       setAccountForm({ nombre: '', moneda: 'USD', tipo: 'banco' });
       setShowAccountForm(false);
-      await fetchAll();
-      setSelectedAccount(String(result.id));
+      await fetchAll(String(result.id));
     } catch (e) { alert(e.message); }
   }
 
@@ -190,7 +189,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       setShowTransfer(false);
       setTransferForm(current => ({ ...current, monto: '' }));
       alert(`Transferencia registrada: ${formatAmount(result.monto_origen)} → ${Number(result.monto_destino).toLocaleString('en-US', { style: 'currency', currency: result.moneda_destino })}`);
-      await fetchAll();
+      await fetchAll(selectedAccount);
     } catch (e) { alert(e.message); }
   }
 
