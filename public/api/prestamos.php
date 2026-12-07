@@ -1491,7 +1491,7 @@ function comprarCartera(array $data): void {
             tipo_origen, cedente, fecha_cesion, valor_compra_cartera, capital_cedido, interes_cesion,
             dias_gracia, dias_sin_interes, garantia_tipo, garantia_detalle,
             cuenta_movimiento_id, fecha_inicio, notas
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'cartera_adquirida', 'compra_cartera', ?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'cartera_adquirida', 'compra_cartera', ?,?,?,?,?,?,?,?,?,?,?,?)");
 
         $stmt->execute([
             $userId,
