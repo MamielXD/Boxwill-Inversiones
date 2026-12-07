@@ -22,6 +22,7 @@ Sistema integral de gestión de inversiones, préstamos y patrimonio con panel d
 - Gestión de caja, rendimientos y cuentas bancarias integradas.
 - Varias cuentas y balances en COP, USD, EUR, GBP, CAD o MXN, con transferencias y conversión de referencia a COP.
 - Seguimiento de acciones USA, compras/ventas fraccionarias, comisiones, costo promedio y valoración de cartera.
+- Registro de dividendos de acciones USA con importes brutos, retenciones efectivamente aplicadas y netos acreditados.
 - Gráficos interactivos de distribución y evolución del portafolio.
 
 Las operaciones de acciones se registran después de ejecutarlas en un broker; la app no envía órdenes. Los tipos de cambio y precios de mercado se consultan desde el backend y requieren acceso HTTPS saliente y `allow_url_fopen` habilitado en PHP. Las cotizaciones pueden tener retraso y no sustituyen el precio de ejecución del broker.

@@ -88,7 +88,7 @@ function getAccounts() {
     $userId = $_SESSION['user_id'];
     try {
         ensureBankAccountSchema($pdo, $userId, 'Cuenta Alto Rendimiento');
-        $stmt = $pdo->prepare("SELECT a.id, a.nombre, a.moneda,
+        $stmt = $pdo->prepare("SELECT a.id, a.nombre, a.moneda, a.tipo,
             COALESCE(SUM(CASE WHEN m.tipo IN ('deposito','rendimiento','interes_prestamo') THEN m.monto
                 WHEN m.tipo IN ('retiro','gasto','nomina') THEN -m.monto ELSE 0 END), 0) AS saldo
             FROM cuenta_cuentas a
@@ -119,16 +119,17 @@ function addAccount($data) {
     $userId = $_SESSION['user_id'];
     $name = trim($data['nombre'] ?? '');
     $currency = strtoupper(trim($data['moneda'] ?? ''));
-    if ($name === '' || strlen($name) > 100 || !preg_match('/^[A-Z]{3}$/', $currency)) {
+    $type = $data['tipo'] ?? 'banco';
+    if ($name === '' || strlen($name) > 100 || !preg_match('/^[A-Z]{3}$/', $currency) || !in_array($type, ['banco', 'broker'], true)) {
         http_response_code(400);
-        echo json_encode(['error' => 'Indica un nombre y un código de moneda válido de 3 letras.']);
+        echo json_encode(['error' => 'Indica un nombre, tipo válido y código de moneda de 3 letras.']);
         return;
     }
     try {
-        $stmt = $pdo->prepare("INSERT INTO cuenta_cuentas (user_id, nombre, moneda) VALUES (?, ?, ?)");
-        $stmt->execute([$userId, $name, $currency]);
+        $stmt = $pdo->prepare("INSERT INTO cuenta_cuentas (user_id, nombre, moneda, tipo) VALUES (?, ?, ?, ?)");
+        $stmt->execute([$userId, $name, $currency, $type]);
         http_response_code(201);
-        echo json_encode(['id' => (int)$pdo->lastInsertId(), 'nombre' => $name, 'moneda' => $currency, 'saldo' => 0]);
+        echo json_encode(['id' => (int)$pdo->lastInsertId(), 'nombre' => $name, 'moneda' => $currency, 'tipo' => $type, 'saldo' => 0]);
     } catch (PDOException $e) {
         if ($e->getCode() === '23000') {
             http_response_code(409);

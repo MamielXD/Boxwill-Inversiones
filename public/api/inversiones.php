@@ -1,5 +1,6 @@
 <?php
 require_once 'config.php';
+require_once __DIR__ . '/lib/us_stocks.php';
 
 session_start();
 if (!isset($_SESSION['authenticated']) || $_SESSION['authenticated'] !== true) {
@@ -136,6 +137,7 @@ function ensureTables() {
     try { $pdo->exec("ALTER TABLE cuenta_movimientos MODIFY COLUMN tipo ENUM('deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL"); } catch (Exception $e) {}
     try { $pdo->exec("ALTER TABLE cuenta_movimientos ADD COLUMN account_id INT NULL"); } catch (Exception $e) {}
     try { $pdo->exec("ALTER TABLE cuenta_movimientos ADD COLUMN monto_cop DECIMAL(20,2) NULL"); } catch (Exception $e) {}
+    ensureUSStockTables($pdo);
 
     // Módulo de Herramientas/Consumibles
     $pdo->exec("CREATE TABLE IF NOT EXISTS inventario_items (
@@ -249,7 +251,10 @@ function obtenerMetricas() {
         $stmtDivBolsa->execute([$userId]);
         $totalDivBolsa = floatval($stmtDivBolsa->fetchColumn() ?? 0);
 
-        $gananciaAccionesBolsa = $gananciaVentasBolsa + $totalDivBolsa;
+        $stmtUSDiv = $pdo->prepare("SELECT COALESCE(SUM(monto_cop), 0) FROM acciones_usa_dividendos WHERE user_id = ?");
+        $stmtUSDiv->execute([$userId]);
+        $totalUSDivNet = floatval($stmtUSDiv->fetchColumn() ?? 0);
+        $gananciaAccionesBolsa = $gananciaVentasBolsa + $totalDivBolsa + $totalUSDivNet;
 
         // Rendimientos registrados en la cuenta bancaria
         $totalRendimientosCuenta = 0;
@@ -276,7 +281,7 @@ function obtenerMetricas() {
             $totalEsperado = floatval($movs['total_esperado'] ?? 0);
         } catch (PDOException $e) { $totalGastos = 0; $totalEsperado = 0; $totalNominaGlobal = 0; }
         
-        $gananciaLiquida = ($gananciaVentas + $totalDiv + $totalRendimientosCuenta) - ($totalGastos + $totalNominaGlobal);
+        $gananciaLiquida = ($gananciaVentas + $totalDiv + $totalUSDivNet + $totalRendimientosCuenta) - ($totalGastos + $totalNominaGlobal);
         // Inventario disponible: consumibles, repuestos retenidos y herramientas activas.
         $valorInventario = 0;
         try {
@@ -309,6 +314,10 @@ function obtenerMetricas() {
         ");
         $stmtDivMes->execute([$userId]);
         $dividendosMes = floatval($stmtDivMes->fetchColumn() ?? 0);
+        $stmtUSDivMes = $pdo->prepare("SELECT COALESCE(SUM(monto_cop), 0) FROM acciones_usa_dividendos
+            WHERE user_id = ? AND DATE_FORMAT(fecha, '%Y-%m') = DATE_FORMAT(CURRENT_DATE, '%Y-%m')");
+        $stmtUSDivMes->execute([$userId]);
+        $dividendosMes += floatval($stmtUSDivMes->fetchColumn() ?? 0);
 
         $stmtRendMes = $pdo->prepare("
             SELECT
@@ -436,15 +445,15 @@ function obtenerMetricas() {
             'capital_vivo' => $capitalVivo,
             'valor_actual_vivo' => $valorActualVivo,
             'ganancia_liquida' => $gananciaLiquida,
-            'total_dividendos' => $totalDiv,
+            'total_dividendos' => $totalDiv + $totalUSDivNet,
             'total_rendimientos_cuenta' => $totalRendimientosCuenta,
             'total_gastos_banco' => $totalGastos,
             'total_nomina' => $totalNominaGlobal,
-            'total_recuperado' => $ventasTotales + $totalDiv + $totalRendimientosCuenta,
+            'total_recuperado' => $ventasTotales + $totalDiv + $totalUSDivNet + $totalRendimientosCuenta,
             'roi_mensual_actual' => $gananciaNetaMes / ($gananciaBrutaMes > 0 ? $gananciaBrutaMes : 1) * 100,
             // Métricas exclusivas del portafolio de bolsa (categoría 'Acciones en Bolsa')
             'ganancia_ventas_acciones_bolsa' => $gananciaVentasBolsa,
-            'dividendos_acciones_bolsa' => $totalDivBolsa,
+            'dividendos_acciones_bolsa' => $totalDivBolsa + $totalUSDivNet,
             'ganancia_acciones_bolsa' => $gananciaAccionesBolsa,
             'distribucion' => $distribucion,
             'distribucion_activa' => $distribucionActiva,

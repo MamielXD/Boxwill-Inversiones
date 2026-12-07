@@ -18,9 +18,11 @@ function ensureBankAccountSchema($pdo, $userId, $defaultName = 'Cuenta Alto Rend
         user_id INT NOT NULL,
         nombre VARCHAR(100) NOT NULL,
         moneda CHAR(3) NOT NULL DEFAULT 'COP',
+        tipo ENUM('banco', 'broker') NOT NULL DEFAULT 'banco',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE KEY user_account_name (user_id, nombre)
     )");
+    try { $pdo->exec("ALTER TABLE cuenta_cuentas ADD COLUMN tipo ENUM('banco', 'broker') NOT NULL DEFAULT 'banco' AFTER moneda"); } catch (Exception $e) {}
 
     $stmt = $pdo->prepare("SELECT id FROM cuenta_cuentas WHERE user_id = ? ORDER BY id LIMIT 1");
     $stmt->execute([$userId]);

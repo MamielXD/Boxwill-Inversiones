@@ -2,6 +2,7 @@
 require_once 'config.php';
 require_once __DIR__ . '/lib/accounts.php';
 require_once __DIR__ . '/lib/currency.php';
+require_once __DIR__ . '/lib/us_stocks.php';
 
 session_start();
 if (!isset($_SESSION['authenticated']) || $_SESSION['authenticated'] !== true) {
@@ -13,37 +14,21 @@ if (!isset($_SESSION['authenticated']) || $_SESSION['authenticated'] !== true) {
 $userId = (int)$_SESSION['user_id'];
 ensureBankAccountSchema($pdo, $userId);
 ensureCurrencyTables($pdo);
-$pdo->exec("CREATE TABLE IF NOT EXISTS acciones_usa_operaciones (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    account_id INT NOT NULL,
-    simbolo VARCHAR(12) NOT NULL,
-    empresa VARCHAR(120) NOT NULL,
-    tipo ENUM('compra','venta') NOT NULL,
-    cantidad DECIMAL(20,8) NOT NULL,
-    precio DECIMAL(20,8) NOT NULL,
-    comision DECIMAL(20,8) NOT NULL DEFAULT 0,
-    fecha DATE NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX user_symbol_date (user_id, simbolo, fecha, id)
-)");
-$pdo->exec("CREATE TABLE IF NOT EXISTS acciones_usa_cotizaciones (
-    simbolo VARCHAR(12) PRIMARY KEY,
-    precio DECIMAL(20,8) NOT NULL,
-    actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-)");
+ensureUSStockTables($pdo);
 
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'GET') {
     getPortfolio($pdo, $userId, !empty($_GET['refresh']));
 } elseif ($method === 'POST') {
     $data = json_decode(file_get_contents('php://input'), true) ?? [];
-    if (($data['action'] ?? '') !== 'operacion') {
+    if (($data['action'] ?? '') === 'dividendo') {
+        addDividend($pdo, $userId, $data);
+    } elseif (($data['action'] ?? '') === 'operacion') {
+        addTrade($pdo, $userId, $data);
+    } else {
         http_response_code(400);
         echo json_encode(['error' => 'Acción no válida.']);
-        exit();
     }
-    addTrade($pdo, $userId, $data);
 } else {
     http_response_code(405);
     echo json_encode(['error' => 'Método no permitido']);
@@ -56,6 +41,18 @@ function getPortfolio($pdo, $userId, $forceRefresh = false) {
         WHERE t.user_id = ? ORDER BY t.fecha DESC, t.id DESC");
     $stmt->execute([$userId]);
     $trades = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare("SELECT d.*, a.nombre AS cuenta_nombre FROM acciones_usa_dividendos d
+        JOIN cuenta_cuentas a ON a.id = d.account_id AND a.user_id = d.user_id
+        WHERE d.user_id = ? ORDER BY d.fecha DESC, d.id DESC LIMIT 100");
+    $stmt->execute([$userId]);
+    $dividends = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare("SELECT COALESCE(SUM(bruto_usd), 0) AS bruto_usd,
+        COALESCE(SUM(retencion_usd), 0) AS retencion_usd,
+        COALESCE(SUM(neto_usd), 0) AS neto_usd,
+        COALESCE(SUM(monto_cop), 0) AS neto_cop
+        FROM acciones_usa_dividendos WHERE user_id = ?");
+    $stmt->execute([$userId]);
+    $dividendTotals = $stmt->fetch(PDO::FETCH_ASSOC);
 
     $holdings = [];
     foreach (array_reverse($trades) as $trade) {
@@ -130,6 +127,7 @@ function getPortfolio($pdo, $userId, $forceRefresh = false) {
         'ganancia_no_realizada' => $allQuotesAvailable ? round($totalValue - $totalCost, 2) : null,
         'valor_mercado_cop' => !$positions ? 0 : (!$allQuotesAvailable || $usdCop === null ? null : round($totalValue * $usdCop, 2)),
         'posiciones' => $positions, 'operaciones' => $trades,
+        'dividendos' => $dividends, 'totales_dividendos' => $dividendTotals,
         'errores_cotizacion' => $quoteErrors, 'error_tipo_cambio' => $fxError,
         'fuente_cotizacion' => 'Yahoo Finance (cotización de mercado, puede tener retraso)'
     ]);
@@ -166,14 +164,21 @@ function getMarketQuote($pdo, $symbol, $forceRefresh = false) {
 }
 
 function addTrade($pdo, $userId, $data) {
-    $symbol = strtoupper(trim($data['simbolo'] ?? ''));
-    $name = trim($data['empresa'] ?? '');
+    $symbolInput = $data['simbolo'] ?? '';
+    $nameInput = $data['empresa'] ?? '';
+    $symbol = is_string($symbolInput) ? strtoupper(trim($symbolInput)) : '';
+    $name = is_string($nameInput) ? trim($nameInput) : '';
     $type = $data['tipo'] ?? '';
-    $quantity = (float)($data['cantidad'] ?? 0);
-    $price = (float)($data['precio'] ?? 0);
-    $fees = (float)($data['comision'] ?? 0);
-    $accountId = (int)($data['account_id'] ?? 0);
-    $date = $data['fecha'] ?? date('Y-m-d');
+    $quantityInput = $data['cantidad'] ?? null;
+    $priceInput = $data['precio'] ?? null;
+    $feesInput = $data['comision'] ?? 0;
+    $accountInput = $data['account_id'] ?? null;
+    $quantity = is_numeric($quantityInput) ? (float)$quantityInput : 0;
+    $price = is_numeric($priceInput) ? (float)$priceInput : 0;
+    $fees = is_numeric($feesInput) ? (float)$feesInput : -1;
+    $accountId = is_numeric($accountInput) ? (int)$accountInput : 0;
+    $dateInput = $data['fecha'] ?? date('Y-m-d');
+    $date = is_string($dateInput) ? $dateInput : '';
 
     if (!preg_match('/^[A-Z0-9.^-]{1,12}$/', $symbol) || $name === '' || strlen($name) > 120 ||
         !in_array($type, ['compra', 'venta'], true) || $quantity <= 0 || $price <= 0 || $fees < 0 ||
@@ -211,11 +216,6 @@ function addTrade($pdo, $userId, $data) {
             if ((float)$stmt->fetchColumn() + 0.00000001 < $quantity) throw new InvalidArgumentException('No tienes suficientes fracciones de esa acción para vender.');
         }
 
-        function isValidTradeDate($date) {
-            $parsed = DateTime::createFromFormat('!Y-m-d', (string)$date);
-            return $parsed && $parsed->format('Y-m-d') === $date;
-        }
-
         $stmt = $pdo->prepare("INSERT INTO acciones_usa_operaciones (user_id, account_id, simbolo, empresa, tipo, cantidad, precio, comision, fecha)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([$userId, $accountId, $symbol, $name, $type, $quantity, $price, $fees, $date]);
@@ -230,6 +230,69 @@ function addTrade($pdo, $userId, $data) {
     } catch (Exception $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         http_response_code($e instanceof InvalidArgumentException ? 400 : 502);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+}
+
+function isValidTradeDate($date) {
+    if (!is_string($date)) return false;
+    $parsed = DateTime::createFromFormat('!Y-m-d', (string)$date);
+    return $parsed && $parsed->format('Y-m-d') === $date;
+}
+
+function addDividend($pdo, $userId, $data) {
+    $symbolInput = $data['simbolo'] ?? '';
+    $accountInput = $data['account_id'] ?? null;
+    $grossInput = $data['bruto_usd'] ?? null;
+    $withholdingInput = $data['retencion_usd'] ?? 0;
+    $dateInput = $data['fecha'] ?? date('Y-m-d');
+    $notesInput = $data['notas'] ?? '';
+    $symbol = is_string($symbolInput) ? strtoupper(trim($symbolInput)) : '';
+    $accountId = is_numeric($accountInput) ? (int)$accountInput : 0;
+    $gross = is_numeric($grossInput) ? round((float)$grossInput, 2) : 0;
+    $withholding = is_numeric($withholdingInput) ? round((float)$withholdingInput, 2) : -1;
+    $date = is_string($dateInput) ? $dateInput : '';
+    $notes = is_string($notesInput) ? trim($notesInput) : '';
+    if (!preg_match('/^[A-Z0-9.^-]{1,12}$/', $symbol) || $accountId <= 0 ||
+        $gross <= 0 || $withholding < 0 || $withholding > $gross || !isValidTradeDate($date)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Indica ticker, cuenta USD, dividendo bruto mayor que cero, retención entre cero y el bruto, y fecha válida.']);
+        return;
+    }
+
+    $stmt = $pdo->prepare("SELECT moneda FROM cuenta_cuentas WHERE id = ? AND user_id = ?");
+    $stmt->execute([$accountId, $userId]);
+    if ($stmt->fetchColumn() !== 'USD') {
+        http_response_code(400);
+        echo json_encode(['error' => 'Los dividendos de acciones USA deben registrarse en una cuenta USD.']);
+        return;
+    }
+
+    try {
+        $rate = getExchangeRate($pdo, 'USD', 'COP');
+        $net = round($gross - $withholding, 2);
+        $netCop = round($net * $rate, 2);
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("INSERT INTO acciones_usa_dividendos
+            (user_id, account_id, simbolo, bruto_usd, retencion_usd, neto_usd, monto_cop, tasa_usd_cop, fecha, notas)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$userId, $accountId, $symbol, $gross, $withholding, $net, $netCop, $rate, $date, $notes ?: null]);
+        if ($net > 0) {
+            $description = "Dividendo {$symbol}; bruto USD {$gross}; retención USD {$withholding}; tasa USD/COP {$rate}";
+            $stmt = $pdo->prepare("INSERT INTO cuenta_movimientos
+                (user_id, account_id, tipo, monto, monto_cop, fecha, inversion_ref, notas)
+                VALUES (?, ?, 'deposito', ?, ?, ?, ?, ?)");
+            $stmt->execute([$userId, $accountId, $net, $netCop, $date, $symbol, $description]);
+        }
+        $pdo->commit();
+        http_response_code(201);
+        echo json_encode([
+            'success' => true, 'bruto_usd' => $gross, 'retencion_usd' => $withholding,
+            'neto_usd' => $net, 'tasa_usd_cop' => $rate
+        ]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        http_response_code(502);
         echo json_encode(['error' => $e->getMessage()]);
     }
 }

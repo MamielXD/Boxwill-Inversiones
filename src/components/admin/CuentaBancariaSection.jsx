@@ -34,7 +34,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
   const [accounts, setAccounts] = useState([]);
   const [selectedAccount, setSelectedAccount] = useState('');
   const [showAccountForm, setShowAccountForm] = useState(false);
-  const [accountForm, setAccountForm] = useState({ nombre: '', moneda: 'USD' });
+  const [accountForm, setAccountForm] = useState({ nombre: '', moneda: 'USD', tipo: 'banco' });
   const [showTransfer, setShowTransfer] = useState(false);
   const [transferForm, setTransferForm] = useState({ cuenta_origen_id: '', cuenta_destino_id: '', monto: '', fecha: getLocalDateInput() });
   const [loading, setLoading]         = useState(true);
@@ -171,8 +171,9 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || 'No se pudo crear la cuenta.');
-      setAccountForm({ nombre: '', moneda: 'USD' });
+      setAccountForm({ nombre: '', moneda: 'USD', tipo: 'banco' });
       setShowAccountForm(false);
+      await fetchAll();
       setSelectedAccount(String(result.id));
     } catch (e) { alert(e.message); }
   }
@@ -279,7 +280,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
           <select value={selectedAccount} onChange={e => setSelectedAccount(e.target.value)} style={{ ...S.input, width: 'auto', minWidth: '150px' }}>
             {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} ({account.moneda})</option>)}
           </select>
-          <button onClick={() => setShowAccountForm(value => !value)} className="bw-btn-ghost text-xs px-3 py-2">+ Cuenta</button>
+          <button onClick={() => setShowAccountForm(true)} className="bw-btn-primary text-xs px-3 py-2">+ Nueva cuenta bancaria o broker</button>
           {accounts.length > 1 && <button onClick={() => {
             setTransferForm({ cuenta_origen_id: selectedAccount, cuenta_destino_id: String(accounts.find(account => String(account.id) !== String(selectedAccount))?.id || ''), monto: '', fecha: getLocalDateInput() });
             setShowTransfer(value => !value);
@@ -307,7 +308,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
             <button key={account.id} onClick={() => setSelectedAccount(String(account.id))}
               className="p-3 text-left transition-colors"
               style={{ ...S.raised, borderColor: String(account.id) === String(selectedAccount) ? 'var(--color-bw-secondary)' : 'var(--color-bw-border-strong)' }}>
-              <span className="block text-xs" style={{ color: 'var(--color-bw-muted)' }}>{account.nombre} · {account.moneda}</span>
+              <span className="block text-xs" style={{ color: 'var(--color-bw-muted)' }}>{account.nombre} · {account.tipo === 'broker' ? 'Broker' : 'Banco'} · {account.moneda}</span>
               <strong className="text-sm" style={{ color: 'var(--color-bw-white)' }}>
                 {Number(account.saldo || 0).toLocaleString(account.moneda === 'USD' ? 'en-US' : 'es-CO', { style: 'currency', currency: account.moneda, maximumFractionDigits: 2 })}
               </strong>
@@ -320,13 +321,40 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       )}
 
       {showAccountForm && (
-        <form onSubmit={createAccount} className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 mb-4" style={S.card}>
-          <div><label style={S.label}>Nombre de la cuenta</label><input required maxLength={100} value={accountForm.nombre} onChange={e => setAccountForm({ ...accountForm, nombre: e.target.value })} style={S.input} placeholder="Broker, banco..." /></div>
-          <div><label style={S.label}>Moneda</label><select value={accountForm.moneda} onChange={e => setAccountForm({ ...accountForm, moneda: e.target.value })} style={S.input}>
-            {['COP', 'USD', 'EUR', 'GBP', 'CAD', 'MXN'].map(currency => <option key={currency} value={currency}>{currency}</option>)}
-          </select></div>
-          <div className="flex items-end"><button className="bw-btn-primary px-4 py-2 text-sm">Crear cuenta</button></div>
-        </form>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onMouseDown={event => {
+          if (event.target === event.currentTarget) setShowAccountForm(false);
+        }}>
+          <form onSubmit={createAccount} role="dialog" aria-modal="true" aria-labelledby="create-account-title" className="w-full max-w-lg p-6 space-y-4" style={{ ...S.card, boxShadow: 'var(--shadow-bw-lg)' }}>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 id="create-account-title" className="text-lg font-semibold" style={{ color: 'var(--color-bw-white)' }}>Crear cuenta bancaria o broker</h3>
+                <p className="mt-1 text-xs" style={{ color: 'var(--color-bw-muted)' }}>Cada cuenta mantiene su propio saldo y moneda. Para acciones USA, crea un broker en USD.</p>
+              </div>
+              <button type="button" onClick={() => setShowAccountForm(false)} aria-label="Cerrar" style={{ color: 'var(--color-bw-muted)' }}><X size={18} /></button>
+            </div>
+            <div>
+              <label style={S.label}>Tipo de cuenta</label>
+              <select value={accountForm.tipo} onChange={e => setAccountForm({ ...accountForm, tipo: e.target.value })} style={S.input}>
+                <option value="banco">Cuenta bancaria / balance</option>
+                <option value="broker">Cuenta de broker</option>
+              </select>
+            </div>
+            <div>
+              <label style={S.label}>Nombre visible</label>
+              <input required autoFocus maxLength={100} value={accountForm.nombre} onChange={e => setAccountForm({ ...accountForm, nombre: e.target.value })} style={S.input} placeholder="Ej. Mi broker USA" />
+            </div>
+            <div>
+              <label style={S.label}>Moneda del saldo</label>
+              <select value={accountForm.moneda} onChange={e => setAccountForm({ ...accountForm, moneda: e.target.value })} style={S.input}>
+                {['COP', 'USD', 'EUR', 'GBP', 'CAD', 'MXN'].map(currency => <option key={currency} value={currency}>{currency}</option>)}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowAccountForm(false)} className="bw-btn-ghost px-4 py-2 text-sm">Cancelar</button>
+              <button className="bw-btn-primary px-4 py-2 text-sm">Crear cuenta</button>
+            </div>
+          </form>
+        </div>
       )}
 
       {showTransfer && (

@@ -20,6 +20,12 @@ export default function AccionesUSSection({ onChanged }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [savingDividend, setSavingDividend] = useState(false);
+  const [showDividendForm, setShowDividendForm] = useState(false);
+  const [dividendForm, setDividendForm] = useState({
+    simbolo: '', account_id: '', bruto_usd: '', retencion_usd: '0',
+    fecha: getLocalDateInput(), notas: '',
+  });
   const [form, setForm] = useState({
     simbolo: '', empresa: '', tipo: 'compra', cantidad: '', precio: '', comision: '0',
     account_id: '', fecha: getLocalDateInput(),
@@ -40,6 +46,12 @@ export default function AccionesUSSection({ onChanged }) {
       setAccounts(usdAccounts);
       setPortfolio(portfolioData);
       setForm(current => ({
+        ...current,
+        account_id: usdAccounts.some(account => String(account.id) === String(current.account_id))
+          ? current.account_id
+          : String(usdAccounts[0]?.id || ''),
+      }));
+      setDividendForm(current => ({
         ...current,
         account_id: usdAccounts.some(account => String(account.id) === String(current.account_id))
           ? current.account_id
@@ -83,7 +95,37 @@ export default function AccionesUSSection({ onChanged }) {
     }
   }
 
+  async function addDividend(event) {
+    event.preventDefault();
+    setSavingDividend(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_URL}/acciones_usa.php`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'dividendo',
+          ...dividendForm,
+          bruto_usd: Number(dividendForm.bruto_usd),
+          retencion_usd: Number(dividendForm.retencion_usd || 0),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo registrar el dividendo.');
+      setDividendForm(current => ({ ...current, simbolo: '', bruto_usd: '', retencion_usd: '0', notas: '' }));
+      setShowDividendForm(false);
+      await loadData();
+      if (onChanged) await onChanged();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSavingDividend(false);
+    }
+  }
+
   const positions = portfolio?.posiciones || [];
+  const dividendTotals = portfolio?.totales_dividendos || {};
 
   return (
     <div className="mb-8">
@@ -97,9 +139,14 @@ export default function AccionesUSSection({ onChanged }) {
             <p className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Registro y seguimiento de compras fraccionarias en USD</p>
           </div>
         </div>
-        <button onClick={() => loadData(true)} disabled={loading} className="bw-btn-ghost text-xs px-3 py-2 flex items-center gap-2">
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Actualizar
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setShowDividendForm(value => !value)} disabled={!accounts.length} className="bw-btn-primary text-xs px-3 py-2 disabled:opacity-40">
+            + Registrar dividendo
+          </button>
+          <button onClick={() => loadData(true)} disabled={loading} className="bw-btn-ghost text-xs px-3 py-2 flex items-center gap-2">
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Actualizar
+          </button>
+        </div>
       </div>
 
       {error && <div className="mb-3 p-3 text-sm text-red-300" style={{ border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.08)' }}>{error}</div>}
@@ -108,7 +155,52 @@ export default function AccionesUSSection({ onChanged }) {
         <div key={symbol} className="mb-2 p-2 text-xs text-yellow-300" style={{ border: '1px solid rgba(234,179,8,0.25)' }}>{symbol}: {message}</div>
       ))}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
+      {showDividendForm && (
+        <form onSubmit={addDividend} className="p-4 mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" style={S.card}>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-bw-white)' }}>Dividendo recibido</h3>
+            <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Usa el bruto y la retención que aparecen en el comprobante del broker. El neto se abonará al saldo USD.</p>
+          </div>
+          <div>
+            <label style={S.label}>Símbolo</label>
+            <input required maxLength={12} value={dividendForm.simbolo} onChange={e => setDividendForm({ ...dividendForm, simbolo: e.target.value.toUpperCase() })} placeholder="AAPL" style={S.input} />
+          </div>
+          <div>
+            <label style={S.label}>Cuenta USD</label>
+            <select required value={dividendForm.account_id} onChange={e => setDividendForm({ ...dividendForm, account_id: e.target.value })} style={S.input}>
+              {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} · {account.tipo === 'broker' ? 'Broker' : 'Banco'}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={S.label}>Fecha de pago</label>
+            <input required type="date" value={dividendForm.fecha} onChange={e => setDividendForm({ ...dividendForm, fecha: e.target.value })} style={S.input} />
+          </div>
+          <div>
+            <label style={S.label}>Dividendo bruto (USD)</label>
+            <input required type="number" min="0.01" step="0.01" value={dividendForm.bruto_usd} onChange={e => setDividendForm({ ...dividendForm, bruto_usd: e.target.value })} style={S.input} />
+          </div>
+          <div>
+            <label style={S.label}>Retención aplicada (USD)</label>
+            <input required type="number" min="0" step="0.01" value={dividendForm.retencion_usd} onChange={e => setDividendForm({ ...dividendForm, retencion_usd: e.target.value })} style={S.input} />
+          </div>
+          <div>
+            <label style={S.label}>Neto a recibir (USD)</label>
+            <div className="px-3 py-2 text-sm" style={{ ...S.input, color: 'var(--color-bw-secondary)' }}>
+              {usd(Math.max(0, Number(dividendForm.bruto_usd || 0) - Number(dividendForm.retencion_usd || 0)))}
+            </div>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label style={S.label}>Notas</label>
+            <input maxLength={500} value={dividendForm.notas} onChange={e => setDividendForm({ ...dividendForm, notas: e.target.value })} placeholder="Referencia del broker (opcional)" style={S.input} />
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3 flex justify-end gap-2">
+            <button type="button" onClick={() => setShowDividendForm(false)} className="bw-btn-ghost px-4 py-2 text-sm">Cancelar</button>
+            <button type="submit" disabled={savingDividend} className="bw-btn-primary px-4 py-2 text-sm disabled:opacity-50">{savingDividend ? 'Guardando...' : 'Guardar dividendo'}</button>
+          </div>
+        </form>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-6 gap-3 mb-4">
         <div className="p-4" style={S.card}>
           <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Valor de mercado</p>
           <p className="text-xl font-bold text-cyan-400">{usd(portfolio?.valor_mercado)}</p>
@@ -123,6 +215,16 @@ export default function AccionesUSSection({ onChanged }) {
           <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Ganancia realizada</p>
           <p className={`text-xl font-bold ${Number(portfolio?.ganancia_realizada) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{usd(portfolio?.ganancia_realizada)}</p>
           <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Ventas cerradas, netas de comisión</p>
+        </div>
+        <div className="p-4" style={S.card}>
+          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Dividendos brutos</p>
+          <p className="text-xl font-bold text-emerald-400">{usd(dividendTotals.bruto_usd)}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Neto recibido: {usd(dividendTotals.neto_usd)}</p>
+        </div>
+        <div className="p-4" style={S.card}>
+          <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Retenciones registradas</p>
+          <p className="text-xl font-bold text-yellow-400">{usd(dividendTotals.retencion_usd)}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Importe manual según comprobante</p>
         </div>
         <div className="p-4" style={S.card}>
           <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Tipo de cambio USD/COP</p>
@@ -142,7 +244,7 @@ export default function AccionesUSSection({ onChanged }) {
           <label style={S.label}>Cuenta USD</label>
           <select required value={form.account_id} onChange={e => setForm({ ...form, account_id: e.target.value })} style={S.input}>
             <option value="">Selecciona cuenta</option>
-            {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre}</option>)}
+            {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} · {account.tipo === 'broker' ? 'Broker' : 'Banco'}</option>)}
           </select>
         </div>
         <div>
@@ -173,13 +275,28 @@ export default function AccionesUSSection({ onChanged }) {
           <button type="submit" disabled={saving || !accounts.length} className="bw-btn-primary text-sm px-4 py-2 disabled:opacity-40">
             {saving ? 'Guardando...' : form.tipo === 'compra' ? <><ArrowDownCircle size={14} className="inline mr-1" /> Registrar compra</> : <><ArrowUpCircle size={14} className="inline mr-1" /> Registrar venta</>}
           </button>
-          {!accounts.length && <span className="text-xs text-yellow-300">Crea primero una cuenta bancaria en USD en «Cuentas y balances».</span>}
+          {!accounts.length && <span className="text-xs text-yellow-300">Crea primero una cuenta bancaria o broker en USD desde «Cuentas y balances».</span>}
         </div>
       </form>
 
       <div className="mb-4 p-3 text-xs" style={{ ...S.card, color: 'var(--color-bw-muted)' }}>
         El registro no envía órdenes a un broker: anota operaciones que hayas ejecutado. Fuente de precios: {portfolio?.fuente_cotizacion || 'Yahoo Finance'}.
       </div>
+
+      {(portfolio?.dividendos || []).length > 0 && (
+        <div className="max-h-64 overflow-auto mb-4" style={S.card}>
+          <div className="p-3 text-sm font-medium" style={{ color: 'var(--color-bw-white)', borderBottom: '1px solid var(--color-bw-border)' }}>Dividendos y retenciones</div>
+          {portfolio.dividendos.map(dividend => (
+            <div key={dividend.id} className="grid grid-cols-2 md:grid-cols-5 gap-2 p-3 text-xs" style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
+              <span style={{ color: 'var(--color-bw-white)' }}>{dividend.simbolo} · {dividend.fecha}</span>
+              <span>Bruto {usd(dividend.bruto_usd)}</span>
+              <span className="text-yellow-400">Retención {usd(dividend.retencion_usd)}</span>
+              <span className="text-emerald-400">Neto {usd(dividend.neto_usd)}</span>
+              <span className="text-right" style={{ color: 'var(--color-bw-muted)' }}>{dividend.cuenta_nombre}{dividend.notas ? ` · ${dividend.notas}` : ''}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="overflow-x-auto mb-4" style={S.card}>
         <table className="w-full text-sm">

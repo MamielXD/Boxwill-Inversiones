@@ -221,7 +221,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
 
   // Helper para renderizar secciones según preferencias
   function renderSection(key, title, content, opts = {}) {
-    const p = openSections[key] || { visible: true, open: false, accordion: true };
+    const p = openSections[key] || { visible: true, open: key === 'cuenta', accordion: true };
     if (p.visible === false) return null;
     if (p.accordion === false) {
       // Siempre abierto, sin estilo acordeón: solo título sobre línea divisora
@@ -408,7 +408,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
               case 'brandlab':
                 return userId === 1 ? renderSection('brandlab', 'BrandLab', <BrandLabSection />) : null;
               case 'cuenta':
-                return renderSection('cuenta', 'Cuenta Bancaria',
+                return renderSection('cuenta', 'Cuentas y balances',
                   <CuentaBancariaSection onTasaChange={setTasaOportunidad} globalMetrics={metrics} onChanged={fetchPatrimonio} />);
               case 'acciones_usa':
                 return renderSection('acciones_usa', 'Acciones USA', <AccionesUSSection onChanged={fetchPatrimonio} />);
