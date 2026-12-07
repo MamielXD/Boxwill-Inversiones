@@ -501,9 +501,10 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
                         $nNuevas = max(1, (int) ceil($saldoCapitalReal / $cuota));
                     }
                 }
+                $tablaAntesReajuste = $tabla;
                 $fechaReinicio = pvAddPeriodo($fechaInicio, $cuotaActualIndex, $periodicidad);
                 $nuevaTablaRes = pvConstruirTabla($saldoCapitalReal, $tasaMensual, $nNuevas, $fechaReinicio, 0.0, 'amortizacion', $periodicidad, 'diferida');
-                $prefijo = array_slice($tabla, 0, $cuotaActualIndex);
+                $prefijo = array_slice($tablaAntesReajuste, 0, $cuotaActualIndex);
                 $sufijo = [];
                 foreach ($nuevaTablaRes['tabla'] as $k => $row) {
                     $row['cuota_num'] = $cuotaActualIndex + $k + 1;
@@ -511,6 +512,24 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
                 }
                 $tabla = array_merge($prefijo, $sufijo);
                 $cuota = $nuevaTablaRes['cuota'];
+                if (
+                    isset($tabla[$cuotaActualIndex])
+                    && $abonoCuotaActual + 0.01 >= floatval($tabla[$cuotaActualIndex]['cuota_total'])
+                ) {
+                    $cuotaActualIndex++;
+                    $abonoCuotaActual = 0.0;
+                    $nNuevas = max(1, $nNuevas - 1);
+                    $fechaReinicio = pvAddPeriodo($fechaInicio, $cuotaActualIndex, $periodicidad);
+                    $nuevaTablaRes = pvConstruirTabla($saldoCapitalReal, $tasaMensual, $nNuevas, $fechaReinicio, 0.0, 'amortizacion', $periodicidad, 'diferida');
+                    $prefijo = array_slice($tablaAntesReajuste, 0, $cuotaActualIndex);
+                    $sufijo = [];
+                    foreach ($nuevaTablaRes['tabla'] as $k => $row) {
+                        $row['cuota_num'] = $cuotaActualIndex + $k + 1;
+                        $sufijo[] = $row;
+                    }
+                    $tabla = array_merge($prefijo, $sufijo);
+                    $cuota = $nuevaTablaRes['cuota'];
+                }
             }
         } else {
             // Mantener pagos legacy en la tabla y separar los abonos extra ya identificados.
