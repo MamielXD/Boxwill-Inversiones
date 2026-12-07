@@ -739,6 +739,60 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
     ];
 }
 
+function pvAnotarDesglosesLegacy(array $prestamo, array $pagos, string $fechaCorte): array {
+    $legacyIndices = [];
+    $legacyTotal = 0.0;
+    $capitalDetallado = 0.0;
+
+    foreach ($pagos as $index => $pago) {
+        if (($pago['tipo_pago'] ?? 'cuota') === 'cesion_previa') {
+            continue;
+        }
+        $desglose = floatval($pago['monto_capital'] ?? 0)
+            + floatval($pago['monto_interes'] ?? 0)
+            + floatval($pago['monto_mora'] ?? 0)
+            + floatval($pago['monto_comision'] ?? 0);
+        $monto = max(0.0, floatval($pago['monto'] ?? 0));
+        if ($monto > 0 && $desglose <= 0.009) {
+            $legacyIndices[] = $index;
+            $legacyTotal += $monto;
+        } else {
+            $capitalDetallado += max(0.0, floatval($pago['monto_capital'] ?? 0));
+        }
+    }
+
+    if (!$legacyIndices) {
+        return $pagos;
+    }
+
+    $estado = pvCalcularEstadoPrestamo($prestamo, $pagos, $fechaCorte);
+    $legacyCapitalTotal = min(
+        $legacyTotal,
+        max(0.0, floatval($estado['capital_pagado_holding']) - $capitalDetallado)
+    );
+    $capitalPendienteAsignar = round($legacyCapitalTotal, 2);
+    $ultimoIndice = count($legacyIndices) - 1;
+
+    foreach ($legacyIndices as $position => $index) {
+        $monto = round(max(0.0, floatval($pagos[$index]['monto'] ?? 0)), 2);
+        $capital = $position === $ultimoIndice
+            ? $capitalPendienteAsignar
+            : min($monto, round($legacyCapitalTotal * $monto / max(0.01, $legacyTotal), 2));
+        $capital = min($monto, max(0.0, $capital));
+        $interesEstimado = round($monto - $capital, 2);
+
+        $pagos[$index]['monto_capital'] = round($capital, 2);
+        $pagos[$index]['monto_interes'] = $interesEstimado;
+        $pagos[$index]['monto_mora'] = 0.0;
+        $pagos[$index]['monto_comision'] = 0.0;
+        $pagos[$index]['desglose_estimado'] = true;
+
+        $capitalPendienteAsignar = round($capitalPendienteAsignar - $capital, 2);
+    }
+
+    return $pagos;
+}
+
 function pvEnriquecerPrestamo(array $prestamo, array $pagos, string $fechaEvaluacion): array {
     $estado = pvCalcularEstadoPrestamo($prestamo, $pagos, $fechaEvaluacion);
     $monto = floatval($prestamo['monto_original']);

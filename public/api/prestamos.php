@@ -471,9 +471,10 @@ function getTablaAmortizacion(int $id): void {
 function getPagosPrestamo(int $id): void {
     global $pdo;
     $userId = $_SESSION['user_id'];
-    $stmt = $pdo->prepare("SELECT id FROM prestamos WHERE id = ? AND user_id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM prestamos WHERE id = ? AND user_id = ?");
     $stmt->execute([$id, $userId]);
-    if (!$stmt->fetchColumn()) {
+    $prestamo = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$prestamo) {
         http_response_code(404);
         echo json_encode(['error' => 'Préstamo no encontrado']);
         return;
@@ -481,7 +482,8 @@ function getPagosPrestamo(int $id): void {
 
     $stmtP = $pdo->prepare("SELECT * FROM prestamo_pagos WHERE prestamo_id = ? AND user_id = ? ORDER BY fecha DESC, id DESC");
     $stmtP->execute([$id, $userId]);
-    echo json_encode($stmtP->fetchAll(PDO::FETCH_ASSOC));
+    $pagos = $stmtP->fetchAll(PDO::FETCH_ASSOC);
+    echo json_encode(pvAnotarDesglosesLegacy($prestamo, $pagos, date('Y-m-d')));
 }
 
 function getLiquidacion(int $id, ?string $fecha): void {

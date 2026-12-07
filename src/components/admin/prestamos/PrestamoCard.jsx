@@ -740,6 +740,14 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                             liquidacion: 'Liquidación',
                             cesion_previa: 'Cesión previa',
                           })[pg.tipo_pago] || pg.tipo_pago || 'Cuota'}
+                          {pg.desglose_estimado && (
+                            <span
+                              className="block normal-case text-[9px] text-amber-400"
+                              title="El registro antiguo no guardó el desglose; se estimó para reconciliar el historial con el total."
+                            >
+                              Desglose estimado
+                            </span>
+                          )}
                         </td>
                         <td className="py-2 px-3 text-right font-semibold" style={{ color: 'var(--color-bw-white)' }}>{fmt(pg.monto)}</td>
                         <td className="py-2 px-3 text-right text-blue-400">{fmt(pg.monto_capital)}</td>
