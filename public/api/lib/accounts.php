@@ -26,8 +26,9 @@ function ensureBankAccountSchema($pdo, $userId, $defaultName = 'Cuenta Alto Rend
     $stmt->execute([$userId]);
     $accountId = $stmt->fetchColumn();
     if (!$accountId) {
-        $pdo->prepare("INSERT INTO cuenta_cuentas (user_id, nombre, moneda) VALUES (?, ?, 'COP')")->execute([$userId, $defaultName]);
-        $accountId = $pdo->lastInsertId();
+        $pdo->prepare("INSERT IGNORE INTO cuenta_cuentas (user_id, nombre, moneda) VALUES (?, ?, 'COP')")->execute([$userId, $defaultName]);
+        $stmt->execute([$userId]);
+        $accountId = $stmt->fetchColumn();
     }
     $pdo->prepare("UPDATE cuenta_movimientos SET account_id = ?, monto_cop = COALESCE(monto_cop, monto) WHERE user_id = ? AND account_id IS NULL")
         ->execute([$accountId, $userId]);
