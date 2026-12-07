@@ -601,6 +601,7 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                       {previewPago.tipo_pago !== 'liquidacion' && (
                         <span>Abono extra a capital: <b className="text-blue-300">{fmt(previewPago.monto_abono_extra)}</b></span>
                       )}
+                      <span>Capital total cubierto: <b className="text-blue-200">{fmt(previewPago.monto_capital_cuota + previewPago.monto_abono_extra)}</b></span>
                       <span>Interés: <b className="text-emerald-300">{fmt(previewPago.monto_interes)}</b></span>
                       <span>Mora: <b className="text-red-300">{fmt(previewPago.monto_mora)}</b></span>
                       {previewPago.monto_comision > 0.01 && (
