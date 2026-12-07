@@ -134,6 +134,8 @@ function ensureTables() {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )");
     try { $pdo->exec("ALTER TABLE cuenta_movimientos MODIFY COLUMN tipo ENUM('deposito', 'retiro', 'rendimiento', 'interes_prestamo', 'gasto', 'nomina', 'ingreso_esperado') NOT NULL"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_movimientos ADD COLUMN account_id INT NULL"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_movimientos ADD COLUMN monto_cop DECIMAL(20,2) NULL"); } catch (Exception $e) {}
 
     // Módulo de Herramientas/Consumibles
     $pdo->exec("CREATE TABLE IF NOT EXISTS inventario_items (
@@ -252,7 +254,7 @@ function obtenerMetricas() {
         // Rendimientos registrados en la cuenta bancaria
         $totalRendimientosCuenta = 0;
         try {
-            $stmtR = $pdo->prepare("SELECT COALESCE(SUM(monto), 0) FROM cuenta_movimientos WHERE tipo = 'rendimiento' AND user_id = ?");
+            $stmtR = $pdo->prepare("SELECT COALESCE(SUM(COALESCE(monto_cop, monto)), 0) FROM cuenta_movimientos WHERE tipo = 'rendimiento' AND user_id = ?");
             $stmtR->execute([$userId]);
             $totalRendimientosCuenta = floatval($stmtR->fetchColumn() ?? 0);
         } catch (PDOException $e) { $totalRendimientosCuenta = 0; }
@@ -263,9 +265,9 @@ function obtenerMetricas() {
         $totalEsperado = 0;
         try {
             $stmtG = $pdo->prepare("SELECT 
-                SUM(CASE WHEN tipo = 'gasto' THEN monto ELSE 0 END) as total_gastos,
-                SUM(CASE WHEN tipo = 'nomina' THEN monto ELSE 0 END) as total_nomina,
-                SUM(CASE WHEN tipo = 'ingreso_esperado' THEN monto ELSE 0 END) as total_esperado
+                SUM(CASE WHEN tipo = 'gasto' THEN COALESCE(monto_cop, monto) ELSE 0 END) as total_gastos,
+                SUM(CASE WHEN tipo = 'nomina' THEN COALESCE(monto_cop, monto) ELSE 0 END) as total_nomina,
+                SUM(CASE WHEN tipo = 'ingreso_esperado' THEN COALESCE(monto_cop, monto) ELSE 0 END) as total_esperado
                 FROM cuenta_movimientos WHERE user_id = ?");
             $stmtG->execute([$userId]);
             $movs = $stmtG->fetch(PDO::FETCH_ASSOC);
@@ -310,8 +312,8 @@ function obtenerMetricas() {
 
         $stmtRendMes = $pdo->prepare("
             SELECT
-                SUM(CASE WHEN tipo = 'rendimiento' THEN monto ELSE 0 END) as rendimientos_mes,
-                SUM(CASE WHEN tipo = 'interes_prestamo' THEN monto ELSE 0 END) as interes_prestamos_mes
+                SUM(CASE WHEN tipo = 'rendimiento' THEN COALESCE(monto_cop, monto) ELSE 0 END) as rendimientos_mes,
+                SUM(CASE WHEN tipo = 'interes_prestamo' THEN COALESCE(monto_cop, monto) ELSE 0 END) as interes_prestamos_mes
             FROM cuenta_movimientos 
             WHERE user_id = ? 
             AND tipo IN ('rendimiento', 'interes_prestamo')
@@ -323,7 +325,7 @@ function obtenerMetricas() {
         $interesPrestamosMes = floatval($rendMesRow['interes_prestamos_mes'] ?? 0);
 
         $stmtGastosMes = $pdo->prepare("
-            SELECT COALESCE(SUM(monto), 0) FROM cuenta_movimientos 
+            SELECT COALESCE(SUM(COALESCE(monto_cop, monto)), 0) FROM cuenta_movimientos
             WHERE tipo = 'gasto' 
             AND user_id = ? 
             AND DATE_FORMAT(fecha, '%Y-%m') = DATE_FORMAT(CURRENT_DATE, '%Y-%m')
@@ -332,7 +334,7 @@ function obtenerMetricas() {
         $gastosMes = floatval($stmtGastosMes->fetchColumn() ?? 0);
 
         $stmtNominaMes = $pdo->prepare("
-            SELECT SUM(monto) 
+            SELECT SUM(COALESCE(monto_cop, monto))
             FROM cuenta_movimientos 
             WHERE user_id = ? 
             AND tipo = 'nomina'
@@ -481,8 +483,8 @@ function agregarInversion($data) {
     try {
         $stmtSaldo = $pdo->prepare("
             SELECT
-                SUM(CASE WHEN tipo IN ('deposito','rendimiento','interes_prestamo') THEN monto ELSE 0 END) -
-                SUM(CASE WHEN tipo IN ('retiro','gasto','nomina') THEN monto ELSE 0 END) as saldo
+                SUM(CASE WHEN tipo IN ('deposito','rendimiento','interes_prestamo') THEN COALESCE(monto_cop, monto) ELSE 0 END) -
+                SUM(CASE WHEN tipo IN ('retiro','gasto','nomina') THEN COALESCE(monto_cop, monto) ELSE 0 END) as saldo
             FROM cuenta_movimientos
             WHERE user_id = ?
         ");

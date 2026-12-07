@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { getLocalDateInput } from '../../utils/localDate';
 import MetricsCards from './MetricsCards';
 import DistributionChart from './DistributionChart';
@@ -6,6 +6,7 @@ import EvolutionChart from './EvolutionChart';
 import EditModal from './EditModal';
 import BrandLabSection from './BrandLabSection';
 import CuentaBancariaSection from './CuentaBancariaSection';
+import AccionesUSSection from './AccionesUSSection';
 import PrestamosSection from './PrestamosSection';
 import HerramientasSection from './HerramientasSection';
 import Accordion from './Accordion';
@@ -134,27 +135,37 @@ function useInventarioItems() {
 }
 
 function usePatrimonioData() {
-  const [data, setData] = useState({ saldoBanco: 0, totalEsperado: 0, capitalEnCalle: 0, totalInteresRecibido: 0, totalPrestado: 0 });
+  const [data, setData] = useState({ saldoBanco: 0, totalEsperado: 0, capitalEnCalle: 0, totalInteresRecibido: 0, totalPrestado: 0, accionesUSA: 0, error: null });
 
-  async function fetchPatrimonio() {
+  const fetchPatrimonio = useCallback(async () => {
     try {
-      const [cuentaRes, prestamosRes] = await Promise.all([
+      const [cuentaRes, prestamosRes, accionesRes] = await Promise.all([
         fetch(`${CUENTA_API}?action=metrics`, { credentials: 'include' }),
         fetch(`${PRESTAMOS_API}?action=metrics`, { credentials: 'include' }),
+        fetch(`${import.meta.env.PUBLIC_API_URL}/acciones_usa.php`, { credentials: 'include' }),
       ]);
-      const cuentaData = cuentaRes.ok ? await cuentaRes.json() : {};
-      const prestamosData = prestamosRes.ok ? await prestamosRes.json() : {};
+      const [cuentaData, prestamosData, accionesData] = await Promise.all([
+        cuentaRes.json(), prestamosRes.json(), accionesRes.json(),
+      ]);
+      if (!cuentaRes.ok) throw new Error(cuentaData.error || 'No se pudieron convertir los saldos a COP.');
+      if (!prestamosRes.ok) throw new Error(prestamosData.error || 'No se pudieron actualizar los préstamos.');
+      if (!accionesRes.ok) throw new Error(accionesData.error || 'No se pudo valorar la cartera USA.');
       setData({
         saldoBanco: parseFloat(cuentaData.saldo || 0),
         totalEsperado: parseFloat(cuentaData.total_esperado || 0),
         capitalEnCalle: parseFloat(prestamosData.capital_en_calle || 0),
         totalInteresRecibido: parseFloat(prestamosData.total_interes_recibido || 0),
         totalPrestado: parseFloat(prestamosData.total_prestado || 0),
+        accionesUSA: accionesData.valor_mercado_cop == null ? null : parseFloat(accionesData.valor_mercado_cop),
+        error: null,
       });
-    } catch (e) { console.error('Error fetching patrimonio:', e); }
-  }
+    } catch (e) {
+      console.error('Error fetching patrimonio:', e);
+      setData(current => ({ ...current, error: e.message }));
+    }
+  }, []);
 
-  useEffect(() => { fetchPatrimonio(); }, []);
+  useEffect(() => { fetchPatrimonio(); }, [fetchPatrimonio]);
   return { data, fetchPatrimonio };
 }
 
@@ -201,7 +212,10 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
   // Load user preferences from backend (passed via initPrefs)
   useEffect(() => {
     if (initPrefs) {
-      setOpenSections(initPrefs);
+      setOpenSections({
+        ...initPrefs,
+        acciones_usa: initPrefs.acciones_usa || { visible: true, open: false, accordion: true, order: 4 },
+      });
     }
   }, [initPrefs]);
 
@@ -382,7 +396,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
           const ordered = Object.keys(openSections).length
             ? Object.entries(openSections).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))
             : [
-                ['metrics', {}], ['brandlab', {}], ['portafolio', {}], ['cuenta', {}],
+                ['metrics', {}], ['brandlab', {}], ['portafolio', {}], ['cuenta', {}], ['acciones_usa', {}],
                 ['herramientas', {}], ['ingresar', {}], ['prestamos', {}], ['graficos', {}], ['vendidos', {}]
               ];
 
@@ -395,7 +409,9 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                 return userId === 1 ? renderSection('brandlab', 'BrandLab', <BrandLabSection />) : null;
               case 'cuenta':
                 return renderSection('cuenta', 'Cuenta Bancaria',
-                  <CuentaBancariaSection onTasaChange={setTasaOportunidad} globalMetrics={metrics} />);
+                  <CuentaBancariaSection onTasaChange={setTasaOportunidad} globalMetrics={metrics} onChanged={fetchPatrimonio} />);
+              case 'acciones_usa':
+                return renderSection('acciones_usa', 'Acciones USA', <AccionesUSSection onChanged={fetchPatrimonio} />);
               case 'herramientas':
                 return renderSection('herramientas', 'Herramientas e Inventario', <HerramientasSection onSaved={async () => { await fetchInversiones(); await fetchMetrics(); }} />);
               case 'prestamos':

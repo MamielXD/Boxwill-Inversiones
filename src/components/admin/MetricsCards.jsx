@@ -28,6 +28,8 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
   const capitalEnCalle = patrimonioData?.capitalEnCalle || 0;
   const totalInteresRecibido = patrimonioData?.totalInteresRecibido || 0;
   const totalPrestado = patrimonioData?.totalPrestado || 0;
+  const accionesUSA = patrimonioData?.accionesUSA ?? 0;
+  const accionesUSAValuationUnavailable = patrimonioData?.accionesUSA === null;
   const valorInventario = parseFloat(metrics.valor_inventario) || 0;
 
   const gananciaLiquida = (parseFloat(metrics.ganancia_liquida) || 0) + totalInteresRecibido;
@@ -43,7 +45,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
   const esGanancia = gananciaLiquida >= 0;
   const ganaAlBenchmark = roiReal >= tasaOportunidad;
 
-  const patrimonioTotal = saldoBanco + valorActualVivo + capitalEnCalle + valorInventario;
+  const patrimonioTotal = saldoBanco + valorActualVivo + capitalEnCalle + valorInventario + (accionesUSA || 0);
   const patrimonioConEsperado = patrimonioTotal + totalEsperado;
 
   return (
@@ -58,6 +60,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
         }}
       >
         <div className="relative">
+          {patrimonioData?.error && <p className="text-xs text-yellow-500 mb-3">No se pudo actualizar el patrimonio: {patrimonioData.error}</p>}
           <div className="flex items-center gap-3 mb-4">
             <div
               className="w-7 h-7 flex items-center justify-center"
@@ -77,6 +80,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           >
             {patrimonioTotal.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
           </p>
+          {accionesUSAValuationUnavailable && <p className="text-[10px] text-yellow-500 mb-2">Cotización de acciones USA no disponible; el total puede excluir esa posición.</p>}
           {totalEsperado > 0 && (
             <p className="text-xs text-yellow-600 mb-4">
               + {totalEsperado.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} por cobrar → Total potencial:{' '}
@@ -85,7 +89,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           )}
 
           {/* Breakdown */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4 pt-4" style={S.divider}>
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 mt-4 pt-4" style={S.divider}>
             <div>
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Cash (Banco)</p>
               <p className={`text-sm font-bold ${saldoBanco >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>
@@ -108,6 +112,12 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Inventario</p>
               <p className="text-sm font-bold text-orange-400">
                 {valorInventario.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Acciones USA</p>
+              <p className="text-sm font-bold text-cyan-400">
+                {accionesUSAValuationUnavailable ? '—' : accionesUSA.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>

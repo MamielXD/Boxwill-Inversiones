@@ -12,9 +12,6 @@ const S = {
 
 const API_URL = import.meta.env.PUBLIC_API_URL + '/cuenta.php';
 
-const fmt = (n) =>
-  parseFloat(n || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 });
-
 const TIPO_META = {
   deposito:         { label: 'Depósito / Entrada',         icon: ArrowUpCircle,   color: 'text-blue-400',    borderColor: 'rgba(59,130,246,0.25)',  bg: 'rgba(59,130,246,0.05)',   sign: '+' },
   retiro:           { label: 'Retiro / Inversión',          icon: ArrowDownCircle, color: 'text-orange-400',  borderColor: 'rgba(234,88,12,0.25)',   bg: 'rgba(234,88,12,0.05)',    sign: '-' },
@@ -31,9 +28,15 @@ const SAVE_BG = {
   ingreso_esperado: '#ca8a04', rendimiento: '#059669', interes_prestamo: '#059669', nomina: '#7c3aed',
 };
 
-export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
+export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onChanged }) {
   const [metrics, setMetrics]         = useState(null);
   const [movimientos, setMovimientos] = useState([]);
+  const [accounts, setAccounts] = useState([]);
+  const [selectedAccount, setSelectedAccount] = useState('');
+  const [showAccountForm, setShowAccountForm] = useState(false);
+  const [accountForm, setAccountForm] = useState({ nombre: '', moneda: 'USD' });
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [transferForm, setTransferForm] = useState({ cuenta_origen_id: '', cuenta_destino_id: '', monto: '', fecha: getLocalDateInput() });
   const [loading, setLoading]         = useState(true);
   const [showForm, setShowForm]       = useState(null);
   const [formData, setFormData]       = useState({ monto: '', fecha: '', notas: '', inversion_ref: '' });
@@ -50,19 +53,33 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
 
   const fetchAll = useCallback(async () => {
     try {
+      const accountsRes = await fetch(`${API_URL}?action=accounts`, { credentials: 'include' });
+      const accountRows = await accountsRes.json();
+      if (!accountsRes.ok) throw new Error(accountRows.error || 'Error al cargar las cuentas');
+      setAccounts(accountRows);
+      const activeId = accountRows.some(account => String(account.id) === String(selectedAccount))
+        ? String(selectedAccount)
+        : String(accountRows[0]?.id || '');
+      setSelectedAccount(activeId);
+      if (!activeId) throw new Error('No hay cuentas disponibles.');
       const [mRes, movRes] = await Promise.all([
-        fetch(`${API_URL}?action=metrics`, { credentials: 'include' }),
-        fetch(API_URL, { credentials: 'include' }),
+        fetch(`${API_URL}?action=metrics&account_id=${activeId}`, { credentials: 'include' }),
+        fetch(`${API_URL}?account_id=${activeId}`, { credentials: 'include' }),
       ]);
-      if (mRes.ok) {
-        const m = await mRes.json();
-        setMetrics(m);
-        if (onTasaChange) onTasaChange(parseFloat(m.tasa_rendimiento) || 8);
-      }
-      if (movRes.ok) setMovimientos(await movRes.json());
-    } catch (e) { console.error('Error Cuenta:', e); }
+      const m = await mRes.json();
+      const movs = await movRes.json();
+      if (!mRes.ok) throw new Error(m.error || 'Error al cargar el saldo');
+      if (!movRes.ok) throw new Error(movs.error || 'Error al cargar los movimientos');
+      setMetrics(m);
+      setMovimientos(movs);
+      if (onTasaChange) onTasaChange(parseFloat(m.tasa_rendimiento) || 8);
+      if (onChanged) await onChanged();
+    } catch (e) {
+      console.error('Error Cuenta:', e);
+      alert(e.message);
+    }
     finally { setLoading(false); }
-  }, [onTasaChange]);
+  }, [onTasaChange, onChanged, selectedAccount]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
@@ -73,7 +90,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
       const res = await fetch(API_URL, {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tipo: showForm, monto: parseFloat(formData.monto), fecha: formData.fecha || getLocalDateInput(), notas: formData.notas || null, inversion_ref: formData.inversion_ref || null }),
+        body: JSON.stringify({ tipo: showForm, account_id: Number(selectedAccount), monto: parseFloat(formData.monto), fecha: formData.fecha || getLocalDateInput(), notas: formData.notas || null, inversion_ref: formData.inversion_ref || null }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error); }
       setShowForm(null);
@@ -136,7 +153,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
       const res = await fetch(`${API_URL}?action=config`, {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nombre_banco: configForm.nombre_banco, tasa_rendimiento: parseFloat(configForm.tasa_rendimiento), porcentaje_salario: parseFloat(configForm.porcentaje_salario) }),
+        body: JSON.stringify({ account_id: Number(selectedAccount), nombre_banco: configForm.nombre_banco, tasa_rendimiento: parseFloat(configForm.tasa_rendimiento), porcentaje_salario: parseFloat(configForm.porcentaje_salario) }),
       });
       if (!res.ok) { const e = await res.json(); throw new Error(e.error); }
       setEditingConfig(false);
@@ -145,8 +162,42 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
     finally { setSavingConfig(false); }
   }
 
+  async function createAccount(event) {
+    event.preventDefault();
+    try {
+      const res = await fetch(`${API_URL}?action=account`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(accountForm),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'No se pudo crear la cuenta.');
+      setAccountForm({ nombre: '', moneda: 'USD' });
+      setShowAccountForm(false);
+      setSelectedAccount(String(result.id));
+    } catch (e) { alert(e.message); }
+  }
+
+  async function transferFunds(event) {
+    event.preventDefault();
+    try {
+      const res = await fetch(`${API_URL}?action=transfer`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(transferForm),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'No se pudo transferir.');
+      setShowTransfer(false);
+      setTransferForm(current => ({ ...current, monto: '' }));
+      alert(`Transferencia registrada: ${formatAmount(result.monto_origen)} → ${Number(result.monto_destino).toLocaleString('en-US', { style: 'currency', currency: result.moneda_destino })}`);
+      await fetchAll();
+    } catch (e) { alert(e.message); }
+  }
+
   const meta = showForm ? TIPO_META[showForm] : null;
   const saldo = parseFloat(metrics?.saldo || 0);
+  const moneda = metrics?.moneda || 'COP';
+  const formatAmount = value => Number(value || 0).toLocaleString(moneda === 'USD' ? 'en-US' : 'es-CO', { style: 'currency', currency: moneda, maximumFractionDigits: 2 });
+  const activeAccount = accounts.find(account => String(account.id) === String(selectedAccount));
   const saldoTotal = saldo + parseFloat(metrics?.total_esperado || 0);
   const tasa = parseFloat(metrics?.tasa_rendimiento || 8);
   const pNomina = parseFloat(metrics?.porcentaje_salario || 0);
@@ -156,7 +207,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
   const nominaYaPagada     = parseFloat(globalMetrics?.nomina_ya_pagada_mes || 0);
   const baseSalarioMes     = gananciaNetaMes > 0 ? gananciaNetaMes * (pNomina / 100) : 0;
   const nominaRetenible    = Math.max(0, baseSalarioMes - nominaYaPagada);
-  const nominaDisponible   = Math.min(nominaRetenible, saldo > 0 ? saldo : 0);
+  const nominaDisponible   = moneda === 'COP' ? Math.min(nominaRetenible, saldo > 0 ? saldo : 0) : 0;
 
 
   return (
@@ -180,7 +231,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
               />
             ) : (
               <h2 className="text-base font-bold" style={{ color: 'var(--color-bw-white)' }}>
-                {metrics?.nombre_banco || 'Cuenta Alto Rendimiento'}
+                {activeAccount?.nombre || metrics?.nombre_banco || 'Cuenta Alto Rendimiento'}
               </h2>
             )}
             <div className="flex items-center gap-2">
@@ -224,7 +275,15 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
         </div>
 
         {/* Botones de acción */}
-        <div className="flex gap-2 flex-wrap justify-end">
+        <div className="flex gap-2 flex-wrap justify-end items-center">
+          <select value={selectedAccount} onChange={e => setSelectedAccount(e.target.value)} style={{ ...S.input, width: 'auto', minWidth: '150px' }}>
+            {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} ({account.moneda})</option>)}
+          </select>
+          <button onClick={() => setShowAccountForm(value => !value)} className="bw-btn-ghost text-xs px-3 py-2">+ Cuenta</button>
+          {accounts.length > 1 && <button onClick={() => {
+            setTransferForm({ cuenta_origen_id: selectedAccount, cuenta_destino_id: String(accounts.find(account => String(account.id) !== String(selectedAccount))?.id || ''), monto: '', fecha: getLocalDateInput() });
+            setShowTransfer(value => !value);
+          }} className="bw-btn-ghost text-xs px-3 py-2">Transferir</button>}
           {['deposito', 'retiro', 'rendimiento', 'gasto', 'ingreso_esperado'].map(tipo => {
             const t = TIPO_META[tipo];
             const Icon = t.icon;
@@ -242,6 +301,48 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
         </div>
       </div>
 
+      {accounts.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-4">
+          {accounts.map(account => (
+            <button key={account.id} onClick={() => setSelectedAccount(String(account.id))}
+              className="p-3 text-left transition-colors"
+              style={{ ...S.raised, borderColor: String(account.id) === String(selectedAccount) ? 'var(--color-bw-secondary)' : 'var(--color-bw-border-strong)' }}>
+              <span className="block text-xs" style={{ color: 'var(--color-bw-muted)' }}>{account.nombre} · {account.moneda}</span>
+              <strong className="text-sm" style={{ color: 'var(--color-bw-white)' }}>
+                {Number(account.saldo || 0).toLocaleString(account.moneda === 'USD' ? 'en-US' : 'es-CO', { style: 'currency', currency: account.moneda, maximumFractionDigits: 2 })}
+              </strong>
+              <span className="block text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>
+                {account.saldo_cop == null ? 'Equivalente COP no disponible' : `≈ ${Number(account.saldo_cop).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })}`}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showAccountForm && (
+        <form onSubmit={createAccount} className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 mb-4" style={S.card}>
+          <div><label style={S.label}>Nombre de la cuenta</label><input required maxLength={100} value={accountForm.nombre} onChange={e => setAccountForm({ ...accountForm, nombre: e.target.value })} style={S.input} placeholder="Broker, banco..." /></div>
+          <div><label style={S.label}>Moneda</label><select value={accountForm.moneda} onChange={e => setAccountForm({ ...accountForm, moneda: e.target.value })} style={S.input}>
+            {['COP', 'USD', 'EUR', 'GBP', 'CAD', 'MXN'].map(currency => <option key={currency} value={currency}>{currency}</option>)}
+          </select></div>
+          <div className="flex items-end"><button className="bw-btn-primary px-4 py-2 text-sm">Crear cuenta</button></div>
+        </form>
+      )}
+
+      {showTransfer && (
+        <form onSubmit={transferFunds} className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 mb-4" style={S.card}>
+          <div><label style={S.label}>Cuenta origen</label><select required value={transferForm.cuenta_origen_id} onChange={e => setTransferForm({ ...transferForm, cuenta_origen_id: e.target.value })} style={S.input}>
+            {accounts.map(account => <option key={account.id} value={account.id}>{account.nombre} ({account.moneda})</option>)}
+          </select></div>
+          <div><label style={S.label}>Cuenta destino</label><select required value={transferForm.cuenta_destino_id} onChange={e => setTransferForm({ ...transferForm, cuenta_destino_id: e.target.value })} style={S.input}>
+            {accounts.filter(account => String(account.id) !== String(transferForm.cuenta_origen_id)).map(account => <option key={account.id} value={account.id}>{account.nombre} ({account.moneda})</option>)}
+          </select></div>
+          <div><label style={S.label}>Monto ({accounts.find(account => String(account.id) === String(transferForm.cuenta_origen_id))?.moneda || '—'})</label><input required type="number" min="0.01" step="0.01" value={transferForm.monto} onChange={e => setTransferForm({ ...transferForm, monto: e.target.value })} style={S.input} /></div>
+          <div><label style={S.label}>Fecha</label><input required type="date" value={transferForm.fecha} onChange={e => setTransferForm({ ...transferForm, fecha: e.target.value })} style={S.input} /></div>
+          <div className="sm:col-span-4 flex gap-2"><button className="bw-btn-primary px-4 py-2 text-sm">Confirmar transferencia</button><button type="button" onClick={() => setShowTransfer(false)} className="bw-btn-ghost px-4 py-2 text-sm">Cancelar</button></div>
+        </form>
+      )}
+
       {/* Formulario inline */}
       {showForm && meta && (
         <div className="mb-4 p-4" style={{ border: `1px solid ${meta.borderColor}`, background: meta.bg }}>
@@ -251,7 +352,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
-              <label style={S.label}>Monto (COP) {showForm === 'nomina' && `(Máx: ${fmt(nominaDisponible)})`}</label>
+              <label style={S.label}>Monto ({moneda}) {showForm === 'nomina' && `(Máx: ${formatAmount(nominaDisponible)})`}</label>
               <input type="number" step="0.01" autoFocus value={formData.monto}
                 onChange={e => {
                   let v = parseFloat(e.target.value);
@@ -296,73 +397,73 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
             <div className="col-span-2 lg:col-span-1 p-4" style={{ ...S.card, border: '1px solid rgba(34,211,238,0.2)' }}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Saldo Actual</p>
-              <p className={`text-2xl font-bold ${saldo >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>{fmt(saldo)}</p>
+              <p className={`text-2xl font-bold ${saldo >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>{formatAmount(saldo)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Balance disponible</p>
               {parseFloat(metrics?.total_esperado || 0) > 0 && (
                 <p className="text-[10px] mt-0.5" style={{ color: 'var(--color-bw-muted)' }}>
-                  Total + Esperado: <span style={{ color: 'var(--color-bw-secondary)' }}>{fmt(saldoTotal)}</span>
+                  Total + Esperado: <span style={{ color: 'var(--color-bw-secondary)' }}>{formatAmount(saldoTotal)}</span>
                 </p>
               )}
             </div>
             <div className="p-4" style={S.card}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Renta / Mes</p>
-              <p className="text-lg font-bold text-emerald-400">{fmt(metrics?.rendimiento_mensual_proyectado)}</p>
+              <p className="text-lg font-bold text-emerald-400">{formatAmount(metrics?.rendimiento_mensual_proyectado)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Proyectado al {tasa}%</p>
             </div>
             <div className="p-4" style={S.card}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Renta / Año</p>
-              <p className="text-lg font-bold text-emerald-400">{fmt(metrics?.rendimiento_anual_proyectado)}</p>
+              <p className="text-lg font-bold text-emerald-400">{formatAmount(metrics?.rendimiento_anual_proyectado)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Si no mueves nada</p>
             </div>
             <div className="p-4" style={S.card}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Interés Producido</p>
-              <p className="text-lg font-bold text-emerald-400">{fmt(metrics?.total_rendimientos)}</p>
+              <p className="text-lg font-bold text-emerald-400">{formatAmount(metrics?.total_rendimientos)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Beneficio en efectivo</p>
             </div>
           </div>
 
           {/* Nómina Directiva */}
-          <div className="p-4 mb-6" style={{ ...S.card, border: '1px solid rgba(168,85,247,0.2)' }}>
+          {moneda === 'COP' && <div className="p-4 mb-6" style={{ ...S.card, border: '1px solid rgba(168,85,247,0.2)' }}>
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="flex-1">
                 <p className="text-xs font-medium mb-1 text-purple-300">Cálculo Nómina Directiva (Mes Actual)</p>
                 <p className="text-2xl font-bold text-purple-400 mb-2">
-                  {fmt(nominaDisponible)} <span className="text-xs font-normal" style={{ color: 'var(--color-bw-muted)' }}>disponible para retirar</span>
+                  {formatAmount(nominaDisponible)} <span className="text-xs font-normal" style={{ color: 'var(--color-bw-muted)' }}>disponible para retirar</span>
                 </p>
                 <div className="flex flex-wrap items-center gap-4 text-[11px] p-3 mt-2"
                   style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border)', color: 'var(--color-bw-muted)' }}>
                   <div className="flex flex-col">
                     <span>Utilidad bruta mes:</span>
-                    <span className="font-semibold text-green-400">{fmt(gananciaBrutaMes)}</span>
+                    <span className="font-semibold text-green-400">{formatAmount(gananciaBrutaMes)}</span>
                   </div>
                   {gastosMes > 0 && (
                     <>
                       <div className="w-px h-6 hidden sm:block" style={{ background: 'var(--color-bw-border)' }} />
                       <div className="flex flex-col">
                         <span>− Gastos mes:</span>
-                        <span className="font-semibold text-red-400">-{fmt(gastosMes)}</span>
+                        <span className="font-semibold text-red-400">-{formatAmount(gastosMes)}</span>
                       </div>
                     </>
                   )}
                   <div className="w-px h-6 hidden sm:block" style={{ background: 'var(--color-bw-border)' }} />
                   <div className="flex flex-col">
                     <span>= Util. Neta mes:</span>
-                    <span className={`font-bold ${gananciaNetaMes >= 0 ? 'text-gray-200' : 'text-red-400'}`}>{fmt(gananciaNetaMes)}</span>
+                    <span className={`font-bold ${gananciaNetaMes >= 0 ? 'text-gray-200' : 'text-red-400'}`}>{formatAmount(gananciaNetaMes)}</span>
                   </div>
                   <div className="w-px h-6 hidden sm:block" style={{ background: 'var(--color-bw-border)' }} />
                   <div className="flex flex-col">
                     <span>Base {pNomina}% mes:</span>
-                    <span className="font-semibold" style={{ color: 'var(--color-bw-secondary)' }}>{fmt(baseSalarioMes)}</span>
+                    <span className="font-semibold" style={{ color: 'var(--color-bw-secondary)' }}>{formatAmount(baseSalarioMes)}</span>
                   </div>
                   <div className="w-px h-6 hidden sm:block" style={{ background: 'var(--color-bw-border)' }} />
                   <div className="flex flex-col">
                     <span>Abonado mes:</span>
-                    <span className="font-semibold text-purple-400">{fmt(nominaYaPagada)}</span>
+                    <span className="font-semibold text-purple-400">{formatAmount(nominaYaPagada)}</span>
                   </div>
                   <div className="w-px h-6 hidden sm:block" style={{ background: 'var(--color-bw-border)' }} />
                   <div className="flex flex-col">
                     <span>Saldo cuenta req.:</span>
-                    <span className={`font-bold ${saldo >= nominaRetenible ? 'text-green-500' : 'text-red-500'}`}>{fmt(saldo)}</span>
+                    <span className={`font-bold ${saldo >= nominaRetenible ? 'text-green-500' : 'text-red-500'}`}>{formatAmount(saldo)}</span>
                   </div>
                 </div>
               </div>
@@ -377,7 +478,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
                 Efectuar Pago Parcial/Total
               </button>
             </div>
-          </div>
+          </div>}
 
           {/* Extracto */}
           {movimientos.length > 0 ? (
@@ -385,13 +486,13 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
               <div className="px-4 py-3 flex items-center justify-between" style={S.divider}>
                 <span className="text-sm font-medium" style={{ color: 'var(--color-bw-white)' }}>Extracto</span>
                 <div className="flex gap-4 text-xs flex-wrap" style={{ color: 'var(--color-bw-muted)' }}>
-                  <span className="text-blue-400 flex items-center gap-1"><ArrowUp size={10} /> {fmt(metrics?.total_depositos)}</span>
-                  <span className="text-emerald-400 flex items-center gap-1"><TrendingUp size={10} /> {fmt(metrics?.total_rendimientos)}</span>
-                  <span className="text-orange-400 flex items-center gap-1"><ArrowDown size={10} /> {fmt(metrics?.total_retiros)}</span>
-                  <span className="text-red-400 flex items-center gap-1"><ArrowDown size={10} /> {fmt(metrics?.total_gastos)}</span>
-                  <span className="text-purple-400 flex items-center gap-1"><ArrowDown size={10} /> {fmt(metrics?.total_nomina)}</span>
+                  <span className="text-blue-400 flex items-center gap-1"><ArrowUp size={10} /> {formatAmount(metrics?.total_depositos)}</span>
+                  <span className="text-emerald-400 flex items-center gap-1"><TrendingUp size={10} /> {formatAmount(metrics?.total_rendimientos)}</span>
+                  <span className="text-orange-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_retiros)}</span>
+                  <span className="text-red-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_gastos)}</span>
+                  <span className="text-purple-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_nomina)}</span>
                   {parseFloat(metrics?.total_esperado || 0) > 0 && (
-                    <span className="text-yellow-400 flex items-center gap-1"><Clock size={10} /> {fmt(metrics?.total_esperado)}</span>
+                    <span className="text-yellow-400 flex items-center gap-1"><Clock size={10} /> {formatAmount(metrics?.total_esperado)}</span>
                   )}
                 </div>
               </div>
@@ -465,6 +566,9 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
                             </div>
                             <div className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>
                               {m.fecha}
+                              {moneda !== 'COP' && Number(m.monto) > 0 && Number(m.monto_cop) > 0 && (
+                                <span className="ml-2">Tasa: 1 {moneda} = {(Number(m.monto_cop) / Number(m.monto)).toLocaleString('es-CO', { maximumFractionDigits: 4 })} COP</span>
+                              )}
                               {m.inversion_ref && <span className="ml-2">{m.inversion_ref}</span>}
                               {m.notas && <span className="ml-2">{m.notas}</span>}
                             </div>
@@ -472,7 +576,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
                         </div>
                         <div className="flex items-center gap-2">
                           <span className={`font-bold text-sm ${m.tipo === 'retiro' ? 'text-orange-400' : isEsperado ? 'text-yellow-400 opacity-70' : t.color}`}>
-                            {t.sign}{fmt(m.monto)}
+                            {t.sign}{formatAmount(m.monto)}
                           </span>
                           {isEsperado && (
                             <button onClick={() => { setConvertingId(convertingId === m.id ? null : m.id); setConvertFecha(getLocalDateInput()); setEditingMovId(null); }}
@@ -493,7 +597,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
                         <div className="px-6 py-3 flex items-center gap-3 flex-wrap"
                           style={{ background: 'rgba(16,185,129,0.04)', borderTop: '1px solid rgba(16,185,129,0.2)', borderBottom: '1px solid var(--color-bw-border)' }}>
                           <CheckCircle2 size={13} className="text-green-400 flex-shrink-0" />
-                          <span className="text-xs text-green-300 font-medium">Confirmar cobro de {fmt(m.monto)}</span>
+                          <span className="text-xs text-green-300 font-medium">Confirmar cobro de {formatAmount(m.monto)}</span>
                           <div>
                             <label style={{ ...S.label, fontSize: '0.625rem' }}>Fecha de cobro real</label>
                             <input type="date" value={convertFecha} onChange={e => setConvertFecha(e.target.value)}

@@ -20,7 +20,11 @@ Sistema integral de gestión de inversiones, préstamos y patrimonio con panel d
 - Gestión de préstamos, cuotas y cálculo de intereses.
 - Control de inventario de herramientas, repuestos y consumibles, incluyendo modo de "despiece".
 - Gestión de caja, rendimientos y cuentas bancarias integradas.
+- Varias cuentas y balances en COP, USD, EUR, GBP, CAD o MXN, con transferencias y conversión de referencia a COP.
+- Seguimiento de acciones USA, compras/ventas fraccionarias, comisiones, costo promedio y valoración de cartera.
 - Gráficos interactivos de distribución y evolución del portafolio.
+
+Las operaciones de acciones se registran después de ejecutarlas en un broker; la app no envía órdenes. Los tipos de cambio y precios de mercado se consultan desde el backend y requieren acceso HTTPS saliente y `allow_url_fopen` habilitado en PHP. Las cotizaciones pueden tener retraso y no sustituyen el precio de ejecución del broker.
 
 ## Instalación
 

@@ -9,6 +9,7 @@ const SECTION_DEFS = [
   { key: 'brandlab', label: 'BrandLab' },
   { key: 'portafolio', label: 'Portafolio General' },
   { key: 'cuenta', label: 'Cuenta Bancaria' },
+  { key: 'acciones_usa', label: 'Acciones USA' },
   { key: 'herramientas', label: 'Herramientas e Inventario' },
   { key: 'ingresar', label: 'Ingresar Operación' },
   { key: 'prestamos', label: 'Préstamos' },
@@ -21,11 +22,12 @@ const DEFAULT_PREFS = {
   brandlab: { visible: true, open: false, accordion: true, order: 1 },
   portafolio: { visible: true, open: false, accordion: true, order: 2 },
   cuenta: { visible: true, open: false, accordion: true, order: 3 },
-  herramientas: { visible: true, open: false, accordion: true, order: 4 },
-  ingresar: { visible: true, open: false, accordion: true, order: 5 },
-  prestamos: { visible: true, open: false, accordion: true, order: 6 },
-  graficos: { visible: true, open: false, accordion: true, order: 7 },
-  vendidos: { visible: true, open: false, accordion: true, order: 8 },
+  acciones_usa: { visible: true, open: false, accordion: true, order: 4 },
+  herramientas: { visible: true, open: false, accordion: true, order: 5 },
+  ingresar: { visible: true, open: false, accordion: true, order: 6 },
+  prestamos: { visible: true, open: false, accordion: true, order: 7 },
+  graficos: { visible: true, open: false, accordion: true, order: 8 },
+  vendidos: { visible: true, open: false, accordion: true, order: 9 },
 };
 
 // Subcomponente: Checkbox técnico alineado al Design System
