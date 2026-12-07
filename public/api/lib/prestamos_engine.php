@@ -696,9 +696,18 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
         $agingBucket = 'en_gracia';
     }
 
-    $totalProgramado = ($modalidad === 'solo_interes')
-        ? null
-        : round(array_sum(array_map(fn($c) => floatval($c['cuota_total']), $tabla)), 2);
+    if ($modalidad === 'solo_interes') {
+        $totalProgramado = null;
+    } else {
+        $totalFuturoProgramado = array_sum(array_map(
+            fn($c) => floatval($c['cuota_total']),
+            array_slice($tabla, $cuotaActualIndex)
+        ));
+        $totalProgramado = round(
+            $totalPagado + max(0.0, $totalFuturoProgramado - $abonoCuotaActual),
+            2
+        );
+    }
 
     $cuotaConMora = round($pendienteCuota + $interesMora, 2);
     $montoLiquidacionConMora = round($montoLiquidacion + $interesMora, 2);
