@@ -124,7 +124,25 @@ function pvCalcularInteresDevengado(
         }
     }
 
-    if ($ultimoPagoLegacy !== null) {
+    $esCarteraAdquirida = ($prestamo['tipo_origen'] ?? '') === 'compra_cartera'
+        && !empty($prestamo['fecha_cesion']);
+    $interesPendiente = 0.0;
+
+    if ($esCarteraAdquirida) {
+        $fechaBase = max($fechaInicio, substr($prestamo['fecha_cesion'], 0, 10));
+        $interesPendiente = max(0.0, floatval($prestamo['interes_cesion'] ?? 0));
+        if (isset($prestamo['capital_cedido']) && floatval($prestamo['capital_cedido']) > 0) {
+            $saldoBase = floatval($prestamo['capital_cedido']);
+        } else {
+            $capitalPosterior = 0.0;
+            foreach ($pagosDetallados as $pago) {
+                if (($pago['fecha'] ?? '') >= $fechaBase) {
+                    $capitalPosterior += max(0.0, floatval($pago['monto_capital'] ?? 0));
+                }
+            }
+            $saldoBase = max(0.0, $saldoCapitalActual + $capitalPosterior);
+        }
+    } elseif ($ultimoPagoLegacy !== null) {
         $fechaBase = max($fechaInicio, $ultimoPagoLegacy);
         $capitalPosterior = 0.0;
         foreach ($pagosDetallados as $pago) {
@@ -139,7 +157,6 @@ function pvCalcularInteresDevengado(
     }
 
     $saldo = $saldoBase;
-    $interesPendiente = 0.0;
     $cursor = $fechaBase;
     $tasaDiaria = max(0.0, floatval($prestamo['tasa_mensual'] ?? 0)) / 100.0 / PV_DIAS_COMERCIALES_MES;
 
