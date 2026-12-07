@@ -28,6 +28,8 @@ switch ($method) {
             agregarDividendo($data);
         } elseif ($action === 'add_gasto') {
             agregarGastoInversion($data);
+        } elseif ($action === 'vender') {
+            venderInversion($data);
         } elseif ($action === 'actualizar_gasto') {
             actualizarGastoInversion($data);
         } elseif ($action === 'crear_despiece') {
@@ -563,6 +565,75 @@ function agregarInversion($data) {
         echo json_encode($stmt->fetch(PDO::FETCH_ASSOC));
     } catch (PDOException $e) {
         http_response_code(500); echo json_encode(['error' => $e->getMessage()]);
+    }
+}
+
+function venderInversion($data) {
+    global $pdo;
+    $userId = (int)$_SESSION['user_id'];
+    $idInput = $data['id'] ?? null;
+    $priceInput = $data['precio_venta'] ?? null;
+    $costInput = $data['costo_operativo_venta'] ?? 0;
+    $dateInput = $data['fecha_venta'] ?? '';
+    $id = is_numeric($idInput) ? (int)$idInput : 0;
+    $price = is_numeric($priceInput) ? round((float)$priceInput, 2) : 0;
+    $cost = is_numeric($costInput) ? round((float)$costInput, 2) : -1;
+    $date = is_string($dateInput) ? $dateInput : '';
+    $parsedDate = DateTime::createFromFormat('!Y-m-d', $date);
+
+    if ($id <= 0 || $price <= 0 || $cost < 0 || $cost > $price ||
+        !$parsedDate || $parsedDate->format('Y-m-d') !== $date) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Indica un precio de venta, costos y fecha válidos.']);
+        return;
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $query = $pdo->prepare("SELECT nombre, categoria, fecha, estado, despiece FROM inversiones
+            WHERE id = ? AND user_id = ? FOR UPDATE");
+        $query->execute([$id, $userId]);
+        $investment = $query->fetch(PDO::FETCH_ASSOC);
+        if (!$investment) throw new InvalidArgumentException('No se encontró la inversión.');
+        if ($investment['estado'] !== 'activo') throw new InvalidArgumentException('Esta inversión ya está vendida.');
+        if (($investment['categoria'] ?? '') === 'Acciones en Bolsa') {
+            throw new InvalidArgumentException('Las acciones se venden desde la sección Acciones y ETFs.');
+        }
+        if (!empty($investment['despiece'])) {
+            throw new InvalidArgumentException('Este lote se vende resolviendo sus componentes.');
+        }
+        if (!empty($investment['fecha']) && $date < $investment['fecha']) {
+            throw new InvalidArgumentException('La fecha de venta no puede ser anterior a la fecha de inversión.');
+        }
+
+        $update = $pdo->prepare("UPDATE inversiones
+            SET estado = 'vendido', precio_venta = ?, costo_operativo_venta = ?, fecha_venta = ?
+            WHERE id = ? AND user_id = ?");
+        $update->execute([$price, $cost, $date, $id, $userId]);
+
+        $net = round($price - $cost, 2);
+        if (!empty($data['registrar_en_cuenta']) && $net > 0) {
+            $movement = $pdo->prepare("INSERT INTO cuenta_movimientos
+                (user_id, tipo, monto, fecha, inversion_ref, notas)
+                VALUES (?, 'deposito', ?, ?, ?, ?)");
+            $movement->execute([
+                $userId, $net, $date, $investment['nombre'],
+                "Venta de inversión; bruto {$price}, costos {$cost}",
+            ]);
+        }
+
+        $pdo->commit();
+        echo json_encode(['success' => true, 'neto' => $net]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($e instanceof InvalidArgumentException) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
+            return;
+        }
+        error_log('Error al registrar venta de inversión: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['error' => 'No se pudo registrar la venta.']);
     }
 }
 

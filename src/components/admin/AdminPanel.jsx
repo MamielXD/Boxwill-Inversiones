@@ -4,6 +4,8 @@ import MetricsCards from './MetricsCards';
 import DistributionChart from './DistributionChart';
 import EvolutionChart from './EvolutionChart';
 import EditModal from './EditModal';
+import PortfolioInvestmentForm from './PortfolioInvestmentForm';
+import SellInvestmentModal from './SellInvestmentModal';
 import BrandLabSection from './BrandLabSection';
 import CuentaBancariaSection from './CuentaBancariaSection';
 import AccionesSection from './AccionesSection';
@@ -25,11 +27,6 @@ function parseApiJson(response, text, label) {
     throw new Error(`${label} respondió con un formato no JSON (HTTP ${response.status}).`);
   }
 }
-
-export const CATEGORIAS = [
-  'Tecnología', 'Electrónica', 'Ropa y Accesorios', 'Equity / Empresas',
-  'Bienes Raíces', 'Vehículos', 'Servicios', 'Inventario', 'Otro', 'Sin categoría',
-];
 
 // Estilos reutilizables del panel
 const S = {
@@ -190,15 +187,8 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
   const [tasaOportunidad, setTasaOportunidad] = useState(8.0);
   const today = getLocalDateInput();
 
-  const emptyForm = {
-    nombre: '', monto: '', categoria: 'Sin categoría', fecha: today,
-    costo_operativo: '', estado: 'activo', precio_venta: '', fecha_venta: '',
-    valor_actual: '', notas: '', cantidad: '', precio_unitario: ''
-  };
-  const [form, setForm] = useState(emptyForm);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [formError, setFormError] = useState(null);
   const [editingRow, setEditingRow] = useState(null);
+  const [sellingRow, setSellingRow] = useState(null);
   const [addingDivId, setAddingDivId] = useState(null);
   const [addingGastoId, setAddingGastoId] = useState(null);
   const [gastosList, setGastosList] = useState([]);
@@ -284,28 +274,6 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
     } catch (err) { alert(err.message); }
   }
 
-  async function handleAdd(e) {
-    e.preventDefault();
-    setFormError(null);
-    if (!form.nombre || !form.monto) { setFormError('Nombre y costo de compra obligatorios'); return; }
-    const payload = {
-      nombre: form.nombre, monto: parseFloat(form.monto),
-      categoria: form.categoria || 'Sin categoría', fecha: form.fecha || today,
-      costo_operativo: form.costo_operativo ? parseFloat(form.costo_operativo) : 0,
-      estado: form.estado,
-      valor_actual: form.valor_actual ? parseFloat(form.valor_actual) : null,
-      precio_venta: form.precio_venta ? parseFloat(form.precio_venta) : null,
-      fecha_venta: form.fecha_venta || null,
-      notas: form.notas || null,
-      cantidad: form.cantidad ? parseFloat(form.cantidad) : null,
-      precio_unitario: form.precio_unitario ? parseFloat(form.precio_unitario) : null,
-      costo_operativo_venta: form.costo_operativo_venta ? parseFloat(form.costo_operativo_venta) : 0,
-      valor_actual_unitario: form.valor_actual_unitario ? parseFloat(form.valor_actual_unitario) : null
-    };
-    const result = await addInversion(payload);
-    if (result.success) { setForm(emptyForm); setShowAdvanced(false); setFormError(null); } else { setFormError(result.error); }
-  }
-
   async function handleAddDividendo(id) {
     if (!divForm.monto) return alert('Monto del dividendo es obligatorio');
     try {
@@ -329,7 +297,19 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
 
   async function handleSaveEdit(id, data) {
     const result = await updateInversion(id, data);
-    if (!result.success) alert(result.error);
+    if (!result.success) throw new Error(result.error);
+  }
+
+  async function handleSellInvestment(id, data) {
+    const response = await fetch(`${API_URL}?action=vender`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, ...data }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'No se pudo registrar la venta.');
+    await Promise.all([fetchInversiones(), fetchMetrics(), fetchPatrimonio()]);
   }
 
   function calcularMétricasRow(r) {
@@ -365,7 +345,8 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
     return { costoTotal, ganancia, roi, diffDays, eaPercent, esVendido, totalDivs, dividendYield, eaPrevisto, gananciaPrevista, totalGastosDet, costoOpVenta, usaEM, emPercent, usaEMPrev, emPrevisto };
   }
 
-  const hasSoldInvestments = rows.some(r => r.estado === 'vendido');
+  const generalPortfolioRows = rows.filter(r => r.categoria !== 'Acciones en Bolsa');
+  const hasSoldInvestments = generalPortfolioRows.some(r => r.estado === 'vendido');
   const orderedSections = SECTION_DEFS
     .map((section, index) => [
       section.key,
@@ -465,85 +446,6 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                 return renderSection('herramientas', 'Herramientas e Inventario', <HerramientasSection onSaved={async () => { await fetchInversiones(); await fetchMetrics(); }} />);
               case 'prestamos':
                 return renderSection('prestamos', 'Préstamos', <PrestamosSection onChanged={async () => { await fetchPatrimonio(); await fetchMetrics(); }} />);
-              case 'ingresar':
-                return renderSection('ingresar',
-                  <span className="flex items-center gap-2"><PlusCircle size={14} /> Ingresar Operación / Adquisición</span>,
-                  <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    {formError ? <div className="md:col-span-4 p-2 mb-2 text-sm" style={{ background: '#3b0a0a', color: 'white' }}>{formError} <button onClick={() => setFormError(null)} style={{ marginLeft: 8, color: '#ffdede' }}>Cerrar</button></div> : null}
-                    <div className="space-y-1">
-                    <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Nombre de la inversión</label>
-                        <input value={form.nombre} onChange={e => setForm({ ...form, nombre: e.target.value })}
-                          placeholder="Ej: Boxwill BrandLab" style={S.input} />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Categoría</label>
-                      <select value={form.categoria} onChange={e => setForm({ ...form, categoria: e.target.value })} style={S.input}>
-                        {CATEGORIAS.map(c => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Costo Total de Compra (Monto)*</label>
-                      <input type="number" step="0.01" value={form.monto}
-                        onChange={e => setForm({ ...form, monto: e.target.value })}
-                        placeholder="Ej: 30000" style={S.input} />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Costos Extra (Operativos)</label>
-                      <input type="number" step="0.01" value={form.costo_operativo}
-                        onChange={e => setForm({ ...form, costo_operativo: e.target.value })}
-                        placeholder="Ej: 40000" style={S.input} />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Fecha Inversión</label>
-                      <input type="date" value={form.fecha}
-                        onChange={e => setForm({ ...form, fecha: e.target.value })} style={S.input} />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Patrimonio Estimado Inicial</label>
-                      <input type="number" step="0.01" value={form.valor_actual}
-                        onChange={e => setForm({ ...form, valor_actual: e.target.value })}
-                        placeholder="Precio actual de mercado" style={S.input} />
-                    </div>
-                    <div className="flex items-end md:col-span-1">
-                      <button className="w-full px-8 py-3 font-medium text-sm bw-btn-primary" type="submit">
-                        Registrar Compra
-                      </button>
-                    </div>
-                    <div className="md:col-span-4">
-                      <button type="button" onClick={() => { setShowAdvanced(!showAdvanced); setFormError(null); }} className="text-xs" style={{ color: 'var(--color-bw-secondary)' }}>{showAdvanced ? 'Ocultar' : 'Mostrar'} campos avanzados</button>
-                    </div>
-                    {showAdvanced ? (
-                      <div className="md:col-span-4 p-3" style={{ borderTop: '1px solid var(--color-bw-border)' }}>
-                        {formError ? <div className="mb-2 p-2 text-sm" style={{ background: '#3b0a0a', color: 'white' }}>{formError} <button onClick={() => setFormError(null)} style={{ marginLeft: 8, color: '#ffdede' }}>Cerrar</button></div> : null}
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                          <div className="space-y-1">
-                            <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Costo Op. (venta)</label>
-                            <input type="number" step="0.01" value={form.costo_operativo_venta || ''} onChange={e => setForm({ ...form, costo_operativo_venta: e.target.value })} style={S.input} />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Valor actual unitario</label>
-                            <input type="number" step="0.01" value={form.valor_actual_unitario || ''} onChange={e => setForm({ ...form, valor_actual_unitario: e.target.value })} style={S.input} />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Estado</label>
-                            <select value={form.estado} onChange={e => setForm({ ...form, estado: e.target.value })} style={S.input}>
-                              <option value="activo">activo</option>
-                              <option value="vendido">vendido</option>
-                            </select>
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Fecha venta</label>
-                            <input type="date" value={form.fecha_venta || ''} onChange={e => setForm({ ...form, fecha_venta: e.target.value })} style={S.input} />
-                          </div>
-                          <div className="space-y-1 md:col-span-2">
-                            <label className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Notas / Origen</label>
-                            <input value={form.notas || ''} onChange={e => setForm({ ...form, notas: e.target.value })} style={S.input} />
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-                  </form>);
               case 'portafolio':
                 return renderSection('portafolio', 'Portafolio General',
                   <div className="mb-12 overflow-hidden" style={S.card}>
@@ -556,6 +458,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                         <span>Benchmark: <strong style={{ color: 'var(--color-bw-secondary)' }}>{tasaOportunidad}% E.A.</strong> (Cuenta Alto Rendimiento)</span>
                       </div>
                     </div>
+                    <PortfolioInvestmentForm onAdd={addInversion} />
                     <div className="overflow-x-auto">
                       <table className="min-w-full text-sm">
                         <thead style={{ background: 'var(--color-bw-raised)' }}>
@@ -569,7 +472,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                           </tr>
                         </thead>
                         <tbody>
-                          {rows.filter(r => r.estado === 'activo').map(r => {
+                          {generalPortfolioRows.filter(r => r.estado === 'activo').map(r => {
                             const m = calcularMétricasRow(r);
                             const pierdeVsBench = m.eaPercent < tasaOportunidad && m.ganancia > 0;
                             const esEquity = m.totalDivs > 0;
@@ -585,11 +488,6 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                                     <div className="font-medium" style={{ color: 'var(--color-bw-white)' }}>{r.nombre}</div>
                                     <div className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>
                                       {r.fecha} • {r.categoria}
-                                      {r.categoria === 'Acciones en Bolsa' && r.cantidad && (
-                                        <div className="text-[10px] mt-0.5" style={{ color: 'var(--color-bw-secondary)' }}>
-                                          {Number(r.cantidad).toLocaleString('es-CO')} u · {Number(r.precio_unitario || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} c/u
-                                        </div>
-                                      )}
                                       {r.conceptos_gastos && (
                                         <div className="mt-1.5 flex flex-wrap gap-1">
                                           {r.conceptos_gastos.split(', ').map((c, idx) => (
@@ -615,24 +513,11 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                                   {/* Costo */}
                                   <td className="py-4 px-4 text-right" style={{ color: 'var(--color-bw-white)' }}>
                                     <div className="flex flex-col items-end">
-                                      {r.categoria === 'Acciones en Bolsa' ? (
-                                        <>
-                                          <span>{Number(r.monto).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
-                                          {(parseFloat(r.costo_operativo) > 0 || m.totalGastosDet > 0 || m.costoOpVenta > 0) && (
-                                            <span className="text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>
-                                              + {Number(parseFloat(r.costo_operativo) + m.totalGastosDet + m.costoOpVenta).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} com/gastos
-                                            </span>
-                                          )}
-                                        </>
-                                      ) : (
-                                        <>
-                                          <span>{m.costoTotal.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
-                                          {m.totalGastosDet > 0 && (
-                                            <span className="text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>
-                                              (inc. {m.totalGastosDet.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} det.)
-                                            </span>
-                                          )}
-                                        </>
+                                      <span>{m.costoTotal.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
+                                      {m.totalGastosDet > 0 && (
+                                        <span className="text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>
+                                          (inc. {m.totalGastosDet.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} det.)
+                                        </span>
                                       )}
                                     </div>
                                   </td>
@@ -715,7 +600,10 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                                       <button onClick={() => setEditingRow(r)} className="p-1 hover:text-blue-400 transition-colors" title="Editar">
                                         <Edit2 size={15} />
                                       </button>
-                                      {['Acciones en Bolsa', 'Equity / Empresas'].includes(r.categoria) && (
+                                      <button onClick={() => setSellingRow(r)} className="inline-flex items-center gap-1 p-1 text-xs text-emerald-400 hover:text-emerald-300 transition-colors" title="Vender inversión">
+                                        <DollarSign size={14} /> Vender
+                                      </button>
+                                      {r.categoria === 'Equity / Empresas' && (
                                         <button onClick={() => setAddingDivId(r.id)} className="p-1 hover:text-green-400 transition-colors" title="Añadir Dividendo/Ingreso">
                                           <PlusCircle size={15} />
                                         </button>
@@ -735,10 +623,10 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                               </React.Fragment>
                             );
                           })}
-                          {rows.length === 0 && (
+                          {generalPortfolioRows.filter(r => r.estado === 'activo').length === 0 && (
                             <tr>
                               <td colSpan="7" className="py-12 text-center text-sm" style={{ color: 'var(--color-bw-muted)' }}>
-                                No hay operaciones registradas. Registra tu primera adquisición.
+                                No hay inversiones activas. Usa “Registrar inversión” para añadir una.
                               </td>
                             </tr>
                           )}
@@ -791,7 +679,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.filter(r => r.estado === 'vendido').map(r => {
+                    {generalPortfolioRows.filter(r => r.estado === 'vendido').map(r => {
                       const m = calcularMétricasRow(r);
                       const pierdeVsBench = m.eaPercent < tasaOportunidad && m.ganancia > 0;
                       return (
@@ -911,6 +799,14 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
             row={editingRow}
             onClose={() => setEditingRow(null)}
             onSave={(id, data) => handleSaveEdit(id, data)}
+          />
+        )}
+
+        {sellingRow && (
+          <SellInvestmentModal
+            row={sellingRow}
+            onClose={() => setSellingRow(null)}
+            onSell={handleSellInvestment}
           />
         )}
 

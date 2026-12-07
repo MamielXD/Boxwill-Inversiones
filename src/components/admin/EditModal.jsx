@@ -1,8 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getLocalDateInput } from '../../utils/localDate';
-import { X, Unlock, Lock, AlertTriangle, Landmark } from 'lucide-react';
-
-const CUENTA_API = import.meta.env.PUBLIC_API_URL + '/cuenta.php';
+import { X, Unlock, Lock, AlertTriangle } from 'lucide-react';
 
 const CATEGORIAS = [
   'Tecnología', 'Electrónica', 'Ropa y Accesorios', 'Equity / Empresas',
@@ -30,9 +27,8 @@ const labelStyle = {
 export default function EditModal({ row, onClose, onSave }) {
   const [f, setF] = useState({});
   const [advancedMode, setAdvancedMode] = useState(false);
-  const [registrarEnCuenta, setRegistrarEnCuenta] = useState(true);
-
-  const eraActivo = row?.estado !== 'vendido';
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (row) {
@@ -42,66 +38,40 @@ export default function EditModal({ row, onClose, onSave }) {
         categoria: row.categoria || 'Sin categoría',
         fecha: row.fecha || '',
         costo_operativo: row.costo_operativo || '',
-        costo_operativo_venta: row.costo_operativo_venta || '',
-        estado: row.estado || 'activo',
         valor_actual: row.valor_actual || '',
-        precio_venta: row.precio_venta || '',
-        fecha_venta: row.fecha_venta || '',
         notas: row.notas || '',
         cantidad: row.cantidad || '',
         precio_unitario: row.precio_unitario || '',
         valor_actual_unitario: row.valor_actual_unitario || '',
       });
       setAdvancedMode(false);
-      setRegistrarEnCuenta(row.estado !== 'vendido');
+      setError('');
     }
   }, [row]);
 
   if (!row) return null;
 
-  const seEstaVendiendo = f.estado === 'vendido' && eraActivo;
-  const precioVentaNum = parseFloat(f.precio_venta) || 0;
-  const costoOpCompraNum = parseFloat(f.costo_operativo) || 0;
-  const costoOpVentaNum = parseFloat(f.costo_operativo_venta) || 0;
-  const netoCuenta = Math.max(0, precioVentaNum - costoOpVentaNum);
-
   async function handleSave() {
-    onSave(row.id, {
-      costo_operativo: f.costo_operativo !== '' ? parseFloat(f.costo_operativo) : 0,
-      costo_operativo_venta: f.costo_operativo_venta !== '' ? parseFloat(f.costo_operativo_venta) : 0,
-      estado: f.estado,
-      valor_actual: f.estado === 'activo' && f.valor_actual !== '' ? parseFloat(f.valor_actual) : null,
-      precio_venta: f.estado === 'vendido' && f.precio_venta !== '' ? parseFloat(f.precio_venta) : null,
-      fecha_venta: f.estado === 'vendido' && f.fecha_venta ? f.fecha_venta : null,
-      notas: f.notas || null,
-      ...(advancedMode ? {
-        nombre: f.nombre,
-        monto: parseFloat(f.monto),
-        categoria: f.categoria,
-        fecha: f.fecha,
-      } : {}),
-    });
-
-    if (seEstaVendiendo && registrarEnCuenta && netoCuenta > 0) {
-      try {
-        await fetch(CUENTA_API, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            tipo: 'deposito',
-            monto: netoCuenta,
-            fecha: f.fecha_venta || getLocalDateInput(),
-            inversion_ref: f.nombre || row.nombre,
-            notas: `Venta neta (${precioVentaNum.toLocaleString('es-CO')} - ${costoOpVentaNum.toLocaleString('es-CO')} costos venta)`,
-          }),
-        });
-      } catch (e) {
-        console.error('Error al registrar en cuenta:', e);
-      }
+    setError('');
+    setSaving(true);
+    try {
+      await onSave(row.id, {
+        costo_operativo: f.costo_operativo !== '' ? parseFloat(f.costo_operativo) : 0,
+        valor_actual: f.valor_actual !== '' ? parseFloat(f.valor_actual) : null,
+        notas: f.notas || null,
+        ...(advancedMode ? {
+          nombre: f.nombre,
+          monto: parseFloat(f.monto),
+          categoria: f.categoria,
+          fecha: f.fecha,
+        } : {}),
+      });
+      onClose();
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setSaving(false);
     }
-
-    onClose();
   }
 
   return (
@@ -128,60 +98,20 @@ export default function EditModal({ row, onClose, onSave }) {
 
         <div className="p-6 space-y-6">
 
-          {/* Valuación y Estado */}
+          {error && <div className="p-3 text-sm text-red-200" role="alert" style={{ background: 'rgba(127,29,29,0.35)' }}>{error}</div>}
+
+          {/* Valuación */}
           <div>
-            <h3 className="bw-eyebrow mb-4">Valuación y Estado</h3>
+            <h3 className="bw-eyebrow mb-4">Valuación y datos de inversión</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
               <div className="space-y-1">
-                <label style={labelStyle}>
-                  {f.estado === 'vendido' ? 'Costos de Compra (ya pagados)' : 'Costos Operativos (Reparaciones, comisiones)'}
-                </label>
-                {f.estado === 'vendido' ? (
-                  <div className="p-2.5 text-sm" style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border)', color: 'var(--color-bw-muted)' }}>
-                    {costoOpCompraNum > 0
-                      ? costoOpCompraNum.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })
-                      : '$0'
-                    }
-                    <span className="text-[10px] ml-2" style={{ color: 'var(--color-bw-muted)' }}>(fijo, ya descontado al comprar)</span>
-                  </div>
-                ) : (
-                  <input type="number" value={f.costo_operativo} onChange={e => setF({ ...f, costo_operativo: e.target.value })} placeholder="0" style={inputStyle} />
-                )}
+                <label style={labelStyle}>Costos operativos de compra</label>
+                <input type="number" min="0" step="0.01" value={f.costo_operativo} onChange={e => setF({ ...f, costo_operativo: e.target.value })} placeholder="0" style={inputStyle} />
               </div>
-
               <div className="space-y-1">
-                <label style={labelStyle}>Estado</label>
-                <select value={f.estado} onChange={e => setF({ ...f, estado: e.target.value })} style={inputStyle}>
-                  <option value="activo">Activo / En Inversión</option>
-                  <option value="vendido">Liquidado (Vendido)</option>
-                </select>
+                <label style={labelStyle}>Valor de mercado / patrimonio estimado</label>
+                <input type="number" min="0" step="0.01" value={f.valor_actual} onChange={e => setF({ ...f, valor_actual: e.target.value })} placeholder="Precio actual de mercado" style={{ ...inputStyle, border: '1px solid rgba(96,165,250,0.4)' }} />
               </div>
-
-              {f.estado === 'activo' ? (
-                <div className="space-y-4 sm:col-span-2">
-                  <div className="space-y-1">
-                    <label style={labelStyle}>Valor de Mercado / Patrimonio Estimado</label>
-                    <input type="number" value={f.valor_actual} onChange={e => setF({ ...f, valor_actual: e.target.value })} placeholder="Precio actual de mercado" style={{ ...inputStyle, border: '1px solid rgba(96,165,250,0.4)' }} />
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="space-y-1">
-                    <label style={labelStyle}>Precio de Venta (Total recibido) *</label>
-                    <input type="number" value={f.precio_venta} onChange={e => setF({ ...f, precio_venta: e.target.value })} placeholder="Ej: 150000" style={inputStyle} />
-                  </div>
-                  <div className="space-y-1">
-                    <label style={labelStyle}>Fecha de Venta</label>
-                    <input type="date" value={f.fecha_venta} onChange={e => setF({ ...f, fecha_venta: e.target.value })} style={inputStyle} />
-                  </div>
-                  <div className="space-y-1 sm:col-span-2">
-                    <label style={{ ...labelStyle, color: '#fdba74' }}>Costos Operativos de Venta (comisión venta, envío, etc.)</label>
-                    <input type="number" value={f.costo_operativo_venta} onChange={e => setF({ ...f, costo_operativo_venta: e.target.value })} placeholder="Ej: 9000" style={{ ...inputStyle, border: '1px solid rgba(234,88,12,0.4)' }} />
-                    <p className="text-[10px] mt-1 text-orange-500">Estos son los costos SOLO de la venta, separados de los costos de compra.</p>
-                  </div>
-                </>
-              )}
 
               <div className="space-y-1 sm:col-span-2">
                 <label style={labelStyle}>Notas</label>
@@ -190,34 +120,6 @@ export default function EditModal({ row, onClose, onSave }) {
               </div>
             </div>
           </div>
-
-          {/* Registro automático en cuenta */}
-          {seEstaVendiendo && (
-            <div
-              className="p-4 transition-all"
-              style={{
-                border: registrarEnCuenta ? '1px solid rgba(34,211,238,0.3)' : '1px solid var(--color-bw-border)',
-                background: registrarEnCuenta ? 'rgba(34,211,238,0.04)' : 'var(--color-bw-raised)',
-              }}
-            >
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input type="checkbox" checked={registrarEnCuenta} onChange={e => setRegistrarEnCuenta(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 flex-shrink-0 accent-cyan-500" />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <Landmark size={14} className="text-cyan-400" />
-                    <span className="text-sm font-medium text-cyan-300">Registrar ingreso en Cuenta Bancaria</span>
-                  </div>
-                  <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>
-                    {netoCuenta > 0
-                      ? <>Entrará {netoCuenta.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} a tu cuenta <span style={{ color: 'var(--color-bw-muted)' }}>(Venta {precioVentaNum.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} − Costos Venta {costoOpVentaNum.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })})</span></>
-                      : 'Completa el Precio de Venta para habilitar el registro automático.'
-                    }
-                  </p>
-                </div>
-              </label>
-            </div>
-          )}
 
           {/* Modo Avanzado */}
           <div className="pt-4" style={{ borderTop: '1px solid var(--color-bw-border)' }}>
@@ -271,9 +173,9 @@ export default function EditModal({ row, onClose, onSave }) {
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-3 p-6" style={{ borderTop: '1px solid var(--color-bw-border)' }}>
-          <button onClick={onClose} className="bw-btn-ghost text-sm px-5 py-2.5">Cancelar</button>
-          <button onClick={handleSave} className="px-6 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors" style={{ borderRadius: 0 }}>
-            {seEstaVendiendo && registrarEnCuenta && netoCuenta > 0 ? 'Guardar y Registrar en Cuenta' : 'Guardar Cambios'}
+          <button onClick={onClose} disabled={saving} className="bw-btn-ghost text-sm px-5 py-2.5 disabled:opacity-40">Cancelar</button>
+          <button onClick={handleSave} disabled={saving} className="px-6 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-40" style={{ borderRadius: 0 }}>
+            {saving ? 'Guardando...' : 'Guardar Cambios'}
           </button>
         </div>
       </div>

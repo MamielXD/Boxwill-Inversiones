@@ -11,7 +11,6 @@ export const SECTION_DEFS = [
   { key: 'cuenta', label: 'Cuentas y balances' },
   { key: 'acciones_usa', label: 'Acciones y ETFs' },
   { key: 'herramientas', label: 'Herramientas e Inventario' },
-  { key: 'ingresar', label: 'Ingresar Operación' },
   { key: 'prestamos', label: 'Préstamos' },
   { key: 'graficos', label: 'Análisis de Portafolio' },
   { key: 'vendidos', label: 'Inversiones Liquidadas' },
@@ -24,10 +23,9 @@ const DEFAULT_PREFS = {
   cuenta: { visible: true, order: 3 },
   acciones_usa: { visible: true, order: 4 },
   herramientas: { visible: true, order: 5 },
-  ingresar: { visible: true, order: 6 },
-  prestamos: { visible: true, order: 7 },
-  graficos: { visible: true, order: 8 },
-  vendidos: { visible: true, order: 9 },
+  prestamos: { visible: true, order: 6 },
+  graficos: { visible: true, order: 7 },
+  vendidos: { visible: true, order: 8 },
 };
 
 // Subcomponente: Checkbox técnico alineado al Design System

@@ -15,6 +15,7 @@ function ensureUSStockTables($pdo) {
         comision DECIMAL(20,8) NOT NULL DEFAULT 0,
         monto_cop DECIMAL(20,2) NULL,
         tasa_cop DECIMAL(20,8) NULL,
+        movimiento_id INT NULL,
         fecha DATE NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX user_market_symbol_date (user_id, mercado, simbolo, fecha, id)
@@ -59,6 +60,7 @@ function ensureUSStockTables($pdo) {
         "ALTER TABLE acciones_usa_operaciones ADD COLUMN moneda CHAR(3) NOT NULL DEFAULT 'USD' AFTER mercado",
         "ALTER TABLE acciones_usa_operaciones ADD COLUMN monto_cop DECIMAL(20,2) NULL AFTER comision",
         "ALTER TABLE acciones_usa_operaciones ADD COLUMN tasa_cop DECIMAL(20,8) NULL AFTER monto_cop",
+        "ALTER TABLE acciones_usa_operaciones ADD COLUMN movimiento_id INT NULL AFTER tasa_cop",
         "ALTER TABLE acciones_usa_cotizaciones ADD COLUMN moneda CHAR(3) NOT NULL DEFAULT 'USD' AFTER simbolo",
         "ALTER TABLE acciones_usa_dividendos ADD COLUMN mercado VARCHAR(16) NOT NULL DEFAULT 'usa' AFTER account_id",
         "ALTER TABLE acciones_usa_dividendos ADD COLUMN moneda CHAR(3) NOT NULL DEFAULT 'USD' AFTER mercado"

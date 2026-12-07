@@ -37,6 +37,14 @@ if ($method === 'GET') {
         http_response_code(400);
         echo json_encode(['error' => 'Acción no válida.']);
     }
+} elseif ($method === 'PUT') {
+    $data = json_decode(file_get_contents('php://input'), true) ?? [];
+    if (($data['action'] ?? '') === 'editar_operacion') {
+        updateTrade($pdo, $userId, $data);
+    } else {
+        http_response_code(400);
+        echo json_encode(['error' => 'Acción no válida.']);
+    }
 } else {
     http_response_code(405);
     echo json_encode(['error' => 'Método no permitido']);
@@ -432,15 +440,16 @@ function addTrade($pdo, $userId, $data) {
             if ((float)$stmt->fetchColumn() + 0.00000001 < $quantity) throw new InvalidArgumentException('No tienes suficientes fracciones de esa acción para vender.');
         }
 
-        $stmt = $pdo->prepare("INSERT INTO acciones_usa_operaciones
-            (user_id, account_id, mercado, moneda, simbolo, empresa, tipo, cantidad, precio, comision, monto_cop, tasa_cop, fecha)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$userId, $accountId, $market, $currency, $symbol, $name, $type, $quantity, $price, $fees, round($amount * $rateCop, 2), $rateCop, $date]);
         $movementType = $type === 'compra' ? 'retiro' : 'deposito';
         $note = ucfirst($type) . " de {$quantity} {$symbol} a {$currency} {$price}; comisión {$currency} {$fees}; tasa {$currency}/COP {$rateCop}";
         $stmt = $pdo->prepare("INSERT INTO cuenta_movimientos (user_id, account_id, tipo, monto, monto_cop, fecha, inversion_ref, notas)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([$userId, $accountId, $movementType, $amount, round($amount * $rateCop, 2), $date, $symbol, $note]);
+        $movementId = (int)$pdo->lastInsertId();
+        $stmt = $pdo->prepare("INSERT INTO acciones_usa_operaciones
+            (user_id, account_id, mercado, moneda, simbolo, empresa, tipo, cantidad, precio, comision, monto_cop, tasa_cop, movimiento_id, fecha)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$userId, $accountId, $market, $currency, $symbol, $name, $type, $quantity, $price, $fees, round($amount * $rateCop, 2), $rateCop, $movementId, $date]);
         $pdo->commit();
         http_response_code(201);
         echo json_encode(['success' => true, 'moneda_cop_aplicada' => $rateCop]);
@@ -448,6 +457,155 @@ function addTrade($pdo, $userId, $data) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         http_response_code($e instanceof InvalidArgumentException ? 400 : 502);
         echo json_encode(['error' => $e->getMessage()]);
+    }
+}
+
+function updateTrade($pdo, $userId, $data) {
+    $idInput = $data['id'] ?? null;
+    $symbolInput = $data['simbolo'] ?? '';
+    $nameInput = $data['empresa'] ?? '';
+    $type = $data['tipo'] ?? '';
+    $quantityInput = $data['cantidad'] ?? null;
+    $priceInput = $data['precio'] ?? null;
+    $feesInput = $data['comision'] ?? 0;
+    $accountInput = $data['account_id'] ?? null;
+    $marketInput = $data['mercado'] ?? '';
+    $currencyInput = $data['moneda'] ?? '';
+    $dateInput = $data['fecha'] ?? '';
+    $id = is_numeric($idInput) ? (int)$idInput : 0;
+    $symbol = is_string($symbolInput) ? strtoupper(trim($symbolInput)) : '';
+    $name = is_string($nameInput) ? trim($nameInput) : '';
+    $quantity = is_numeric($quantityInput) ? (float)$quantityInput : 0;
+    $price = is_numeric($priceInput) ? (float)$priceInput : 0;
+    $fees = is_numeric($feesInput) ? (float)$feesInput : -1;
+    $accountId = is_numeric($accountInput) ? (int)$accountInput : 0;
+    $market = is_string($marketInput) ? strtolower(trim($marketInput)) : '';
+    $currency = is_string($currencyInput) ? strtoupper(trim($currencyInput)) : '';
+    $date = is_string($dateInput) ? $dateInput : '';
+
+    if ($id <= 0 || !preg_match('/^[A-Z0-9.^-]{1,12}$/', $symbol) || $name === '' || strlen($name) > 120 ||
+        !in_array($type, ['compra', 'venta'], true) || $quantity <= 0 || $price <= 0 || $fees < 0 ||
+        $accountId <= 0 || !isValidTradeDate($date) || !isMarketCurrency($market, $currency)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Completa ticker, empresa, tipo, cuenta y valores válidos.']);
+        return;
+    }
+
+    $account = $pdo->prepare("SELECT moneda FROM cuenta_cuentas WHERE id = ? AND user_id = ?");
+    $account->execute([$accountId, $userId]);
+    if ($account->fetchColumn() !== $currency) {
+        http_response_code(400);
+        echo json_encode(['error' => "Selecciona una cuenta en {$currency} para operar este ticker."]);
+        return;
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("SELECT * FROM acciones_usa_operaciones WHERE id = ? AND user_id = ? FOR UPDATE");
+        $stmt->execute([$id, $userId]);
+        $old = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$old) throw new InvalidArgumentException('No se encontró la operación.');
+
+        $oldPositionQuery = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN tipo = 'compra' THEN cantidad ELSE -cantidad END), 0)
+            FROM acciones_usa_operaciones
+            WHERE user_id = ? AND mercado = ? AND simbolo = ? AND moneda = ? AND account_id = ? AND id <> ?");
+        $oldPositionQuery->execute([
+            $userId, $old['mercado'], $old['simbolo'], $old['moneda'], $old['account_id'], $id,
+        ]);
+        if ((float)$oldPositionQuery->fetchColumn() < -0.00000001) {
+            throw new InvalidArgumentException('Esta edición dejaría ventas sin acciones disponibles en la posición original.');
+        }
+
+        $availableQuery = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN tipo = 'compra' THEN cantidad ELSE -cantidad END), 0)
+            FROM acciones_usa_operaciones
+            WHERE user_id = ? AND mercado = ? AND simbolo = ? AND moneda = ? AND account_id = ? AND id <> ?");
+        $availableQuery->execute([$userId, $market, $symbol, $currency, $accountId, $id]);
+        $available = (float)$availableQuery->fetchColumn();
+        if ($type === 'venta' && $available + 0.00000001 < $quantity) {
+            throw new InvalidArgumentException('No tienes suficientes fracciones de esa acción para guardar esta venta.');
+        }
+
+        $movementId = (int)($old['movimiento_id'] ?? 0);
+        $oldMovement = null;
+        if ($movementId > 0) {
+            $movementQuery = $pdo->prepare("SELECT * FROM cuenta_movimientos WHERE id = ? AND user_id = ? FOR UPDATE");
+            $movementQuery->execute([$movementId, $userId]);
+            $oldMovement = $movementQuery->fetch(PDO::FETCH_ASSOC);
+            if (!$oldMovement) throw new RuntimeException('No se encontró el movimiento bancario asociado a esta operación.');
+        } else {
+            $oldAmount = round((float)$old['cantidad'] * (float)$old['precio'] +
+                ($old['tipo'] === 'compra' ? (float)$old['comision'] : -(float)$old['comision']), 2);
+            $oldMovementType = $old['tipo'] === 'compra' ? 'retiro' : 'deposito';
+            $candidateQuery = $pdo->prepare("SELECT * FROM cuenta_movimientos
+                WHERE user_id = ? AND account_id = ? AND tipo = ? AND fecha = ? AND inversion_ref = ?
+                    AND ABS(monto - ?) < 0.011
+                    AND notas LIKE ?
+                ORDER BY id FOR UPDATE");
+            $candidateQuery->execute([
+                $userId, $old['account_id'], $oldMovementType, $old['fecha'], $old['simbolo'], $oldAmount,
+                ucfirst($old['tipo']) . ' de % ' . $old['simbolo'] . ' a ' . $old['moneda'] . ' %',
+            ]);
+            $candidates = $candidateQuery->fetchAll(PDO::FETCH_ASSOC);
+            if (count($candidates) > 1) {
+                throw new InvalidArgumentException('Hay varios movimientos bancarios posibles para esta operación; no se puede editar de forma segura.');
+            }
+            if ($candidates) {
+                $oldMovement = $candidates[0];
+                $movementId = (int)$oldMovement['id'];
+            }
+        }
+
+        $amount = round($quantity * $price + ($type === 'compra' ? $fees : -$fees), 2);
+        if ($amount <= 0) throw new InvalidArgumentException('La comisión no puede ser mayor que el valor de venta.');
+        $rateCop = $currency === $old['moneda'] && is_numeric($old['tasa_cop'])
+            ? (float)$old['tasa_cop']
+            : getExchangeRate($pdo, $currency, 'COP');
+        $amountCop = round($amount * $rateCop, 2);
+
+        if ($oldMovement && $type === 'compra') {
+            $balanceQuery = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN tipo IN ('deposito','rendimiento','interes_prestamo') THEN monto
+                WHEN tipo IN ('retiro','gasto','nomina') THEN -monto ELSE 0 END), 0)
+                FROM cuenta_movimientos WHERE user_id = ? AND account_id = ?");
+            $balanceQuery->execute([$userId, $accountId]);
+            $balance = (float)$balanceQuery->fetchColumn();
+            if ((int)$oldMovement['account_id'] === $accountId) {
+                $balance -= in_array($oldMovement['tipo'], ['deposito', 'rendimiento', 'interes_prestamo'], true)
+                    ? (float)$oldMovement['monto']
+                    : -(float)$oldMovement['monto'];
+            }
+            if ($balance + 0.00000001 < $amount) {
+                throw new InvalidArgumentException("Saldo insuficiente en la cuenta seleccionada para esta compra.");
+            }
+        }
+
+        $movementType = $type === 'compra' ? 'retiro' : 'deposito';
+        $note = ucfirst($type) . " de {$quantity} {$symbol} a {$currency} {$price}; comisión {$currency} {$fees}; tasa {$currency}/COP {$rateCop}";
+        if ($oldMovement) {
+            $movementUpdate = $pdo->prepare("UPDATE cuenta_movimientos
+                SET account_id = ?, tipo = ?, monto = ?, monto_cop = ?, fecha = ?, inversion_ref = ?, notas = ?
+                WHERE id = ? AND user_id = ?");
+            $movementUpdate->execute([$accountId, $movementType, $amount, $amountCop, $date, $symbol, $note, $movementId, $userId]);
+        }
+        $tradeUpdate = $pdo->prepare("UPDATE acciones_usa_operaciones
+            SET account_id = ?, mercado = ?, moneda = ?, simbolo = ?, empresa = ?, tipo = ?, cantidad = ?, precio = ?,
+                comision = ?, monto_cop = ?, tasa_cop = ?, movimiento_id = ?, fecha = ?
+            WHERE id = ? AND user_id = ?");
+        $tradeUpdate->execute([
+            $accountId, $market, $currency, $symbol, $name, $type, $quantity, $price, $fees,
+            $amountCop, $rateCop, $movementId ?: null, $date, $id, $userId,
+        ]);
+        $pdo->commit();
+        echo json_encode(['success' => true]);
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($e instanceof InvalidArgumentException) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
+            return;
+        }
+        error_log('Error al editar operación de acción: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['error' => 'No se pudo editar la operación.']);
     }
 }
 
