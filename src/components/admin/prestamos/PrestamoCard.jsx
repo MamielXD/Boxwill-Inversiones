@@ -16,10 +16,12 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
     monto: '',
     fecha: getLocalDateInput(),
     notas: '',
-    tipo_pago: 'cuota',
     estrategia_abono: 'reducir_plazo',
     registrar_en_cuenta: true,
   });
+  const [previewPago, setPreviewPago] = useState(null);
+  const [previewPagoError, setPreviewPagoError] = useState('');
+  const [loadingPreviewPago, setLoadingPreviewPago] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
 
@@ -81,6 +83,9 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
   const diasSinInteres = parseInt(prestamo.dias_sin_interes ?? 10);
   const isCompraCartera = prestamo.tipo_origen === 'compra_cartera';
   const garantiaObj = GARANTIAS.find((g) => g.value === prestamo.garantia_tipo);
+  const previewCorresponde = previewPago
+    && Number(previewPago.monto_solicitado) === parseFloat(pagoForm.monto)
+    && previewPago.fecha === pagoForm.fecha;
 
   useEffect(() => {
     if (!showPagoForm) return;
@@ -105,6 +110,42 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
     return () => { cancelado = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pagoForm.fecha, showPagoForm, prestamo.id]);
+
+  useEffect(() => {
+    const montoPago = parseFloat(pagoForm.monto);
+    setPreviewPago(null);
+    setPreviewPagoError('');
+    if (!showPagoForm || !Number.isFinite(montoPago) || montoPago <= 0) {
+      setLoadingPreviewPago(false);
+      return;
+    }
+
+    let cancelado = false;
+    const timer = setTimeout(async () => {
+      setLoadingPreviewPago(true);
+      try {
+        const params = new URLSearchParams({
+          action: 'previsualizar_pago',
+          id: String(prestamo.id),
+          monto: String(montoPago),
+          fecha: pagoForm.fecha,
+        });
+        const res = await fetch(`${API_URL}?${params}`, { credentials: 'include' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'No se pudo calcular el desglose');
+        if (!cancelado) setPreviewPago(data);
+      } catch (error) {
+        if (!cancelado) setPreviewPagoError(error.message);
+      } finally {
+        if (!cancelado) setLoadingPreviewPago(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelado = true;
+      clearTimeout(timer);
+    };
+  }, [pagoForm.monto, pagoForm.fecha, showPagoForm, prestamo.id]);
 
   useEffect(() => {
     if (!expanded || activeSubTab !== 'tabla' || tablaDetalle) return;
@@ -144,7 +185,6 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
           monto: parseFloat(pagoForm.monto),
           fecha: pagoForm.fecha,
           notas: pagoForm.notas,
-          tipo_pago: pagoForm.tipo_pago,
           estrategia_abono: pagoForm.estrategia_abono,
           registrar_en_cuenta: pagoForm.registrar_en_cuenta,
         }),
@@ -158,7 +198,6 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
         monto: '',
         fecha: getLocalDateInput(),
         notas: '',
-        tipo_pago: 'cuota',
         estrategia_abono: 'reducir_plazo',
         registrar_en_cuenta: true,
       });
@@ -351,7 +390,6 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                   setPagoForm((prev) => ({
                     ...prev,
                     monto: (enMora ? cuotaConMora : (esSoloInteres ? cuota : pendienteCuota)).toFixed(2),
-                    tipo_pago: 'cuota',
                     notas: '',
                   }));
                   setShowPagoForm(!showPagoForm);
@@ -367,7 +405,6 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                   setPagoForm((prev) => ({
                     ...prev,
                     monto: montoLiqConMora.toFixed(2),
-                    tipo_pago: 'liquidacion',
                     notas: 'Liquidación total del préstamo',
                   }));
                   setShowPagoForm(true);
@@ -447,7 +484,7 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
               <div className="flex gap-2 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => setPagoForm((p) => ({ ...p, tipo_pago: 'cuota', monto: (esSoloInteres ? cuota : pendienteCuota).toFixed(2) }))}
+                  onClick={() => setPagoForm((p) => ({ ...p, monto: (esSoloInteres ? cuota : pendienteCuota).toFixed(2) }))}
                   className="text-cyan-400 hover:underline"
                 >
                   Cuota ({fmt(esSoloInteres ? cuota : pendienteCuota)})
@@ -455,7 +492,7 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                 {enMora && interesMora > 0 && (
                   <button
                     type="button"
-                    onClick={() => setPagoForm((p) => ({ ...p, tipo_pago: 'cuota', monto: cuotaConMora.toFixed(2) }))}
+                    onClick={() => setPagoForm((p) => ({ ...p, monto: cuotaConMora.toFixed(2) }))}
                     className="text-red-400 hover:underline"
                   >
                     Cuota + Mora ({fmt(cuotaConMora)})
@@ -463,7 +500,7 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                 )}
                 <button
                   type="button"
-                  onClick={() => setPagoForm((p) => ({ ...p, tipo_pago: 'liquidacion', monto: parseFloat(liquidacion.monto_liquidacion_con_mora || liquidacion.monto_liquidacion || 0).toFixed(2) }))}
+                  onClick={() => setPagoForm((p) => ({ ...p, monto: parseFloat(liquidacion.monto_liquidacion_con_mora || liquidacion.monto_liquidacion || 0).toFixed(2) }))}
                   className="text-violet-400 hover:underline"
                 >
                   Liquidar ({fmt(liquidacion.monto_liquidacion_con_mora || liquidacion.monto_liquidacion)})
@@ -493,20 +530,7 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-3">
-              <div>
-                <label style={S.label}>Tipo de Pago</label>
-                <select
-                  value={pagoForm.tipo_pago}
-                  onChange={(e) => setPagoForm({ ...pagoForm, tipo_pago: e.target.value })}
-                  style={S.input}
-                >
-                  <option value="cuota">Pago de Cuota</option>
-                  <option value="abono_capital">Abono Extra a Capital</option>
-                  <option value="liquidacion">Liquidación Total</option>
-                </select>
-              </div>
-
-              {pagoForm.tipo_pago === 'abono_capital' && (
+              {previewPago?.monto_abono_extra > 0.01 && (
                 <div>
                   <label style={S.label}>Estrategia Abono</label>
                   <select
@@ -543,7 +567,7 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                 />
               </div>
 
-              <div className={pagoForm.tipo_pago === 'abono_capital' ? 'sm:col-span-4' : 'sm:col-span-1'}>
+              <div className={previewPago?.monto_abono_extra > 0.01 ? 'sm:col-span-4' : 'sm:col-span-1'}>
                 <label style={S.label}>Notas</label>
                 <input
                   value={pagoForm.notas}
@@ -552,6 +576,43 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                   style={S.input}
                 />
               </div>
+            </div>
+
+            <div className="mb-3 px-3 py-2 text-xs" style={{ border: '1px solid rgba(34,197,94,0.25)', background: 'rgba(34,197,94,0.04)' }}>
+              <p className="font-semibold text-emerald-400 mb-2">Desglose antes de confirmar</p>
+              {loadingPreviewPago ? (
+                <p style={{ color: 'var(--color-bw-muted)' }}>Calculando distribución del pago...</p>
+              ) : previewPagoError ? (
+                <p className="text-red-400" role="alert">{previewPagoError}</p>
+              ) : previewPago ? (
+                <>
+                  <p className="mb-2 text-emerald-300">
+                    {previewPago.tipo_pago === 'liquidacion'
+                      ? 'Liquidación total'
+                      : previewPago.tipo_pago === 'mixto'
+                        ? 'Cuota + abono extraordinario a capital'
+                        : previewPago.tipo_pago === 'abono_capital'
+                          ? 'Abono extraordinario a capital'
+                          : 'Pago de cuota'}
+                  </p>
+                  {previewCorresponde && (
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-x-4 gap-y-2" style={{ color: 'var(--color-bw-muted)' }}>
+                      <span>{previewPago.tipo_pago === 'liquidacion' ? 'Capital liquidado' : 'Capital de cuota'}: <b className="text-blue-300">{fmt(previewPago.tipo_pago === 'liquidacion' ? previewPago.monto_capital : previewPago.monto_capital_cuota)}</b></span>
+                      {previewPago.tipo_pago !== 'liquidacion' && (
+                        <span>Abono extra a capital: <b className="text-blue-300">{fmt(previewPago.monto_abono_extra)}</b></span>
+                      )}
+                      <span>Interés: <b className="text-emerald-300">{fmt(previewPago.monto_interes)}</b></span>
+                      <span>Mora: <b className="text-red-300">{fmt(previewPago.monto_mora)}</b></span>
+                      {previewPago.monto_comision > 0.01 && (
+                        <span>Comisión: <b className="text-emerald-300">{fmt(previewPago.monto_comision)}</b></span>
+                      )}
+                      <span>Saldo de capital después: <b className="text-white">{fmt(previewPago.saldo_capital_restante)}</b></span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p style={{ color: 'var(--color-bw-muted)' }}>Ingresa un monto para ver cómo se distribuirá antes de pagar.</p>
+              )}
             </div>
 
             <div className="flex items-center justify-between flex-wrap gap-3">
@@ -568,7 +629,7 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || loadingPreviewPago || !previewCorresponde || !!previewPagoError}
                   className="px-4 py-1.5 text-white text-xs disabled:opacity-50"
                   style={{ background: '#059669', borderRadius: 0 }}
                 >
@@ -671,7 +732,13 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
                       <tr key={pg.id} style={{ borderBottom: '1px solid var(--color-bw-border)' }}>
                         <td className="py-2 px-3" style={{ color: 'var(--color-bw-secondary)' }}>{pg.fecha}</td>
                         <td className="py-2 px-3 uppercase text-[10px]" style={{ color: pg.tipo_pago === 'cesion_previa' ? '#fbbf24' : 'var(--color-bw-primary)' }}>
-                          {pg.tipo_pago || 'cuota'}
+                          {({
+                            cuota: 'Cuota',
+                            abono_capital: 'Abono a capital',
+                            mixto: 'Cuota + extra',
+                            liquidacion: 'Liquidación',
+                            cesion_previa: 'Cesión previa',
+                          })[pg.tipo_pago] || pg.tipo_pago || 'Cuota'}
                         </td>
                         <td className="py-2 px-3 text-right font-semibold" style={{ color: 'var(--color-bw-white)' }}>{fmt(pg.monto)}</td>
                         <td className="py-2 px-3 text-right text-blue-400">{fmt(pg.monto_capital)}</td>

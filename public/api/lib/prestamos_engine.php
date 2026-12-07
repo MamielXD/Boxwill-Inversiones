@@ -207,6 +207,10 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
         $mor = floatval($pago['monto_mora'] ?? 0);
         $com = floatval($pago['monto_comision'] ?? 0);
         $tipoPago = $pago['tipo_pago'] ?? 'cuota';
+        $montoAbonoExtra = max(
+            max(0.0, floatval($pago['monto_abono_extra'] ?? 0)),
+            $tipoPago === 'abono_capital' ? max(0.0, $cap > 0.0 ? $cap : $m) : 0.0
+        );
 
         if (($cap + $int + $mor + $com) <= 0.009 && $m > 0) {
             $todosConDesglose = false;
@@ -222,9 +226,7 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
             $capitalPagadoHolding += $cap;
             $interesPagadoHolding += ($int + $mor + $com);
         }
-        if ($tipoPago === 'abono_capital') {
-            $abonosExtraCapital += $cap;
-        }
+        $abonosExtraCapital += $montoAbonoExtra;
         $pagosNormalizados[] = $pago;
     }
 
@@ -376,15 +378,19 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
             $extraCap = 0.0;
             $estrategiaActiva = 'ninguna';
             foreach ($pagosNormalizados as $pg) {
-                if (($pg['tipo_pago'] ?? 'cuota') === 'abono_capital') {
-                    $extraCap += floatval($pg['monto_capital'] ?? $pg['monto']);
-                    if (($pg['estrategia_abono'] ?? 'ninguna') !== 'ninguna') {
-                        $estrategiaActiva = $pg['estrategia_abono'];
-                    }
-                } else {
-                    // Descontar mora del monto aplicado a la tabla ordinaria
-                    $pagadoACuotas += max(0.0, floatval($pg['monto']) - floatval($pg['monto_mora'] ?? 0));
+                $extraPago = max(
+                    max(0.0, floatval($pg['monto_abono_extra'] ?? 0)),
+                    ($pg['tipo_pago'] ?? 'cuota') === 'abono_capital'
+                        ? max(0.0, floatval($pg['monto_capital'] ?? 0) > 0.0
+                            ? floatval($pg['monto_capital'])
+                            : floatval($pg['monto']))
+                        : 0.0
+                );
+                $extraCap += $extraPago;
+                if ($extraPago > 0.01 && ($pg['estrategia_abono'] ?? 'ninguna') !== 'ninguna') {
+                    $estrategiaActiva = $pg['estrategia_abono'];
                 }
+                $pagadoACuotas += max(0.0, floatval($pg['monto']) - floatval($pg['monto_mora'] ?? 0) - $extraPago);
             }
 
             // Aplicar pagos ordinarios a la tabla
@@ -433,8 +439,26 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
                 $abonoCuotaActual = 0.0;
             }
         } else {
-            // Retrocompatibilidad exacta con pagos sin desglose
-            $restante = max(0.0, $totalPagado);
+            // Mantener pagos legacy en la tabla y separar los abonos extra ya identificados.
+            $extraCap = $abonosExtraCapital;
+            $estrategiaActiva = 'ninguna';
+            foreach ($pagosNormalizados as $pg) {
+                $tipoPg = $pg['tipo_pago'] ?? 'cuota';
+                $capitalExtraPg = max(
+                    max(0.0, floatval($pg['monto_abono_extra'] ?? 0)),
+                    $tipoPg === 'abono_capital'
+                        ? max(0.0, floatval($pg['monto_capital'] ?? 0) > 0.0
+                            ? floatval($pg['monto_capital'])
+                            : floatval($pg['monto']))
+                        : 0.0
+                );
+                if ($capitalExtraPg > 0.01 && ($pg['estrategia_abono'] ?? 'ninguna') !== 'ninguna') {
+                    $estrategiaActiva = $pg['estrategia_abono'];
+                }
+            }
+            $moraPagada = $moraPagadaDesglose;
+            $comisionPagada = $comisionPagadaDesglose;
+            $restante = max(0.0, $totalPagado - $extraCap - $moraPagada - $comisionPagada);
             foreach ($tabla as $index => $cuotaItem) {
                 $pendienteCuota = floatval($cuotaItem['cuota_total']) - $abonoCuotaActual;
                 if ($restante + 0.0001 >= $pendienteCuota) {
@@ -457,6 +481,36 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
                     $cuotaActualIndex = $index;
                     break;
                 }
+            }
+
+            $extraCap = min($extraCap, max(0.0, $monto - $capitalPagado));
+            $saldoCapitalReal = max(0.0, $monto - $capitalPagado - $extraCap);
+            $capitalPagado += $extraCap;
+            if ($extraCap > 0.01 && $saldoCapitalReal > 0.01 && $modalidad === 'amortizacion') {
+                $cuotasRestantesOriginales = max(1, count($tabla) - $cuotaActualIndex);
+                $nNuevas = $cuotasRestantesOriginales;
+                if ($estrategiaActiva === 'reducir_plazo' && $cuota > 0) {
+                    if ($rPeriodo > 0) {
+                        $ratio = ($saldoCapitalReal * $rPeriodo) / $cuota;
+                        if ($ratio < 1.0) {
+                            $nCalc = (int) ceil(-log(1.0 - $ratio) / log(1.0 + $rPeriodo));
+                            $nNuevas = max(1, min($cuotasRestantesOriginales, $nCalc));
+                        }
+                    } else {
+                        $nNuevas = max(1, min($cuotasRestantesOriginales, (int) ceil($saldoCapitalReal / $cuota)));
+                    }
+                }
+                $fechaReinicio = pvAddPeriodo($fechaInicio, $cuotaActualIndex, $periodicidad);
+                $nuevaTablaRes = pvConstruirTabla($saldoCapitalReal, $tasaMensual, $nNuevas, $fechaReinicio, 0.0, 'amortizacion', $periodicidad, 'diferida');
+                $prefijo = array_slice($tabla, 0, $cuotaActualIndex);
+                $sufijo = [];
+                foreach ($nuevaTablaRes['tabla'] as $k => $row) {
+                    $row['cuota_num'] = $cuotaActualIndex + $k + 1;
+                    $sufijo[] = $row;
+                }
+                $tabla = array_merge($prefijo, $sufijo);
+                $cuota = $nuevaTablaRes['cuota'];
+                $abonoCuotaActual = 0.0;
             }
         }
     }
@@ -666,6 +720,7 @@ function pvCalcularDesglosePago(
         $interes = round(max(0.0, $rem - $capital), 2);
         return [
             'monto_capital' => round($capital, 2),
+            'monto_abono_extra' => round($capital, 2),
             'monto_interes' => round($interes, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -681,6 +736,7 @@ function pvCalcularDesglosePago(
         $extraInt = round(max(0.0, $rem2 - $capital), 2);
         return [
             'monto_capital' => round($capital, 2),
+            'monto_abono_extra' => 0.0,
             'monto_interes' => round($interesLiq + $extraInt, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -696,10 +752,13 @@ function pvCalcularDesglosePago(
         $interesCuota = floatval($estadoActual['cuota']);
         $yaAbonado = floatval($estadoActual['abono_cuota_actual']);
         $interesPendiente = max(0.0, $interesCuota - $yaAbonado);
-        $interes = min($rem, $interesPendiente);
-        $capital = min(round($rem - $interes, 2), $saldoCapital);
+        $montoCuota = min($rem, $interesPendiente);
+        $interes = $montoCuota;
+        $capitalExtra = min(round($rem - $montoCuota, 2), $saldoCapital);
+        $capital = $capitalExtra;
         return [
             'monto_capital' => round($capital, 2),
+            'monto_abono_extra' => round($capitalExtra, 2),
             'monto_interes' => round($interes, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -712,6 +771,7 @@ function pvCalcularDesglosePago(
         $interes = round(max(0.0, $rem - $capital), 2);
         return [
             'monto_capital' => round($capital, 2),
+            'monto_abono_extra' => round($capital, 2),
             'monto_interes' => round($interes, 2),
             'monto_mora' => round($mora, 2),
             'monto_comision' => 0.0,
@@ -721,15 +781,19 @@ function pvCalcularDesglosePago(
     $yaAbonado = floatval($estadoActual['abono_cuota_actual']);
     $interesCuota = floatval($prox['interes']);
     $interesPendienteCuota = max(0.0, $interesCuota - min($yaAbonado, $interesCuota));
-
-    $interes = min($rem, $interesPendienteCuota);
-    $rem2 = round($rem - $interes, 2);
-    $capital = min($rem2, $saldoCapital);
-    $excedente = round(max(0.0, $rem2 - $capital), 2);
+    $capitalPagadoCuota = max(0.0, $yaAbonado - $interesCuota);
+    $capitalPendienteCuota = max(0.0, floatval($prox['capital']) - $capitalPagadoCuota);
+    $cuotaPendiente = max(0.0, floatval($estadoActual['pendiente_cuota'] ?? ($prox['cuota_total'] - $yaAbonado)));
+    $montoCuota = min($rem, $cuotaPendiente);
+    $interes = min($montoCuota, $interesPendienteCuota);
+    $capitalCuota = min(round($montoCuota - $interes, 2), $capitalPendienteCuota);
+    $capitalExtra = min(round($rem - $montoCuota, 2), max(0.0, $saldoCapital - $capitalCuota));
+    $capital = $capitalCuota + $capitalExtra;
 
     return [
         'monto_capital' => round($capital, 2),
-        'monto_interes' => round($interes + $excedente, 2),
+        'monto_abono_extra' => round($capitalExtra, 2),
+        'monto_interes' => round($interes, 2),
         'monto_mora' => round($mora, 2),
         'monto_comision' => 0.0,
     ];

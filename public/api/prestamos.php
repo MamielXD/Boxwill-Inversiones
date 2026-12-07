@@ -29,6 +29,7 @@ switch ($method) {
         elseif ($action === 'pagos' && isset($_GET['id'])) getPagosPrestamo(intval($_GET['id']));
         elseif ($action === 'tabla' && isset($_GET['id'])) getTablaAmortizacion(intval($_GET['id']));
         elseif ($action === 'liquidacion' && isset($_GET['id'])) getLiquidacion(intval($_GET['id']), $_GET['fecha'] ?? null);
+        elseif ($action === 'previsualizar_pago' && isset($_GET['id'])) getPreviewPago(intval($_GET['id']), $_GET['monto'] ?? null, $_GET['fecha'] ?? null);
         else getPrestamos();
         break;
 
@@ -167,9 +168,10 @@ function ensureTables(): void {
         user_id INT NOT NULL,
         prestamo_id INT NOT NULL,
         monto DECIMAL(12,2) NOT NULL,
-        tipo_pago ENUM('cuota','abono_capital','liquidacion','cesion_previa') NOT NULL DEFAULT 'cuota',
+        tipo_pago ENUM('cuota','abono_capital','mixto','liquidacion','cesion_previa') NOT NULL DEFAULT 'cuota',
         estrategia_abono ENUM('ninguna','reducir_plazo','reducir_cuota') NOT NULL DEFAULT 'ninguna',
         monto_capital DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+        monto_abono_extra DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         monto_interes DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         monto_mora DECIMAL(12,2) NOT NULL DEFAULT 0.00,
         monto_comision DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -181,9 +183,11 @@ function ensureTables(): void {
         FOREIGN KEY (prestamo_id) REFERENCES prestamos(id) ON DELETE CASCADE
     )");
 
-    safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN tipo_pago ENUM('cuota','abono_capital','liquidacion','cesion_previa') NOT NULL DEFAULT 'cuota' AFTER monto");
+    safeAlter($pdo, "ALTER TABLE prestamo_pagos MODIFY COLUMN tipo_pago ENUM('cuota','abono_capital','mixto','liquidacion','cesion_previa') NOT NULL DEFAULT 'cuota'");
+    safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN tipo_pago ENUM('cuota','abono_capital','mixto','liquidacion','cesion_previa') NOT NULL DEFAULT 'cuota' AFTER monto");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN estrategia_abono ENUM('ninguna','reducir_plazo','reducir_cuota') NOT NULL DEFAULT 'ninguna' AFTER tipo_pago");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_capital DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER estrategia_abono");
+    safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_abono_extra DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_capital");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_interes DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_capital");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_mora DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_interes");
     safeAlter($pdo, "ALTER TABLE prestamo_pagos ADD COLUMN monto_comision DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER monto_mora");
@@ -314,6 +318,60 @@ function getPrestamosConfig(): void {
         'porcentaje_salario' => floatval($cfg['porcentaje_salario'] ?? 0.0),
         'tasa_usura_ea' => floatval($cfg['tasa_usura_ea'] ?? 29.50),
         'participacion_usuario' => floatval($cfg['participacion_usuario'] ?? 50.0),
+    ]);
+}
+
+function getPreviewPago(int $id, ?string $montoRaw, ?string $fecha): void {
+    global $pdo;
+    $userId = $_SESSION['user_id'];
+    $monto = is_numeric($montoRaw) ? round(floatval($montoRaw), 2) : 0.0;
+    $fecha = $fecha ?: date('Y-m-d');
+    if ($monto <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Monto o fecha inválidos']);
+        return;
+    }
+
+    $stmt = $pdo->prepare("SELECT * FROM prestamos WHERE id = ? AND user_id = ?");
+    $stmt->execute([$id, $userId]);
+    $prestamo = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$prestamo) {
+        http_response_code(404);
+        echo json_encode(['error' => 'Préstamo no encontrado']);
+        return;
+    }
+    if (in_array($prestamo['estado'], ['refinanciado', 'castigado'], true)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'No se pueden registrar pagos en un préstamo ' . $prestamo['estado']]);
+        return;
+    }
+
+    $pagos = cargarPagosPorPrestamos($pdo, $userId, [$id])[$id] ?? [];
+    $estado = pvCalcularEstadoPrestamo($prestamo, $pagos, $fecha);
+    $tipoPago = $monto + 0.01 >= floatval($estado['monto_liquidacion_con_mora'])
+        ? 'liquidacion'
+        : 'cuota';
+    $desglose = pvCalcularDesglosePago($prestamo, $estado, $monto, $tipoPago);
+    $tieneCuota = ($monto - $desglose['monto_mora'] - $desglose['monto_abono_extra']) > 0.01;
+    $tieneAbonoExtra = $desglose['monto_abono_extra'] > 0.01;
+    if ($tipoPago !== 'liquidacion') {
+        $tipoPago = $tieneCuota && $tieneAbonoExtra
+            ? 'mixto'
+            : ($tieneAbonoExtra ? 'abono_capital' : 'cuota');
+    }
+
+    echo json_encode([
+        'monto_solicitado' => $monto,
+        'fecha' => $fecha,
+        'tipo_pago' => $tipoPago,
+        'monto_cuota' => round(max(0.0, $monto - $desglose['monto_mora'] - $desglose['monto_abono_extra']), 2),
+        'monto_capital_cuota' => round(max(0.0, $desglose['monto_capital'] - $desglose['monto_abono_extra']), 2),
+        'monto_capital' => $desglose['monto_capital'],
+        'monto_abono_extra' => $desglose['monto_abono_extra'],
+        'monto_interes' => $desglose['monto_interes'],
+        'monto_mora' => $desglose['monto_mora'],
+        'monto_comision' => $desglose['monto_comision'],
+        'saldo_capital_restante' => round(max(0.0, floatval($estado['saldo_capital']) - $desglose['monto_capital']), 2),
     ]);
 }
 
@@ -1066,8 +1124,8 @@ function addPago(array $data): void {
     $fecha = !empty($data['fecha']) ? $data['fecha'] : date('Y-m-d');
     $tipoPago = in_array($data['tipo_pago'] ?? 'cuota', ['cuota', 'abono_capital', 'liquidacion'], true)
         ? $data['tipo_pago'] : 'cuota';
-    $estrategiaAbono = ($tipoPago === 'abono_capital' && in_array($data['estrategia_abono'] ?? 'reducir_plazo', ['reducir_plazo', 'reducir_cuota'], true))
-        ? ($data['estrategia_abono'] ?? 'reducir_plazo') : 'ninguna';
+    $estrategiaSolicitada = in_array($data['estrategia_abono'] ?? 'reducir_plazo', ['reducir_plazo', 'reducir_cuota'], true)
+    ? ($data['estrategia_abono'] ?? 'reducir_plazo') : 'reducir_plazo';
 
     if ($monto <= 0) {
         http_response_code(400);
@@ -1102,6 +1160,16 @@ function addPago(array $data): void {
         }
 
         $desglose = pvCalcularDesglosePago($prestamo, $estadoPrevio, $monto, $tipoPago);
+        if ($tipoPago !== 'liquidacion' && $tipoPago !== 'abono_capital') {
+            $tieneCuota = ($monto - $desglose['monto_mora'] - $desglose['monto_abono_extra']) > 0.01;
+            $tieneAbonoExtra = $desglose['monto_abono_extra'] > 0.01;
+            $tipoPago = $tieneCuota && $tieneAbonoExtra
+                ? 'mixto'
+                : ($tieneAbonoExtra ? 'abono_capital' : 'cuota');
+        }
+        $estrategiaAbono = $desglose['monto_abono_extra'] > 0.01
+            ? $estrategiaSolicitada
+            : 'ninguna';
 
         $movCapId = null;
         $movIntId = null;
@@ -1124,9 +1192,9 @@ function addPago(array $data): void {
 
         $stmt = $pdo->prepare("INSERT INTO prestamo_pagos (
             user_id, prestamo_id, monto, tipo_pago, estrategia_abono,
-            monto_capital, monto_interes, monto_mora, monto_comision,
+            monto_capital, monto_abono_extra, monto_interes, monto_mora, monto_comision,
             mov_capital_id, mov_interes_id, fecha, notas
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
         $stmt->execute([
             $userId,
             $prestamoId,
@@ -1134,6 +1202,7 @@ function addPago(array $data): void {
             $tipoPago,
             $estrategiaAbono,
             $desglose['monto_capital'],
+            $desglose['monto_abono_extra'],
             $desglose['monto_interes'],
             $desglose['monto_mora'],
             $desglose['monto_comision'],
