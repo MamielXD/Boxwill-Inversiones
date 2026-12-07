@@ -158,13 +158,6 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics }) {
   const nominaRetenible    = Math.max(0, baseSalarioMes - nominaYaPagada);
   const nominaDisponible   = Math.min(nominaRetenible, saldo > 0 ? saldo : 0);
 
-  // Línea ~158, antes del render
-console.log('globalMetrics recibidos:', {
-  ganancia_neta_mes: globalMetrics?.ganancia_neta_mes,
-  ganancia_bruta_mes: globalMetrics?.ganancia_bruta_mes,
-  gastos_mes: globalMetrics?.gastos_mes,
-  nomina_ya_pagada_mes: globalMetrics?.nomina_ya_pagada_mes,
-});
 
   return (
     <div className="mb-8">
