@@ -9,8 +9,7 @@ import CuentaBancariaSection from './CuentaBancariaSection';
 import AccionesSection from './AccionesSection';
 import PrestamosSection from './PrestamosSection';
 import HerramientasSection from './HerramientasSection';
-import Accordion from './Accordion';
-import PanelSettings from './PanelSettings';
+import PanelSettings, { SECTION_DEFS } from './PanelSettings';
 import DespieceModal from './DespieceModal';
 import { Edit2, Trash2, AlertTriangle, Info, DollarSign, PlusCircle, Wrench, Boxes, ChevronUp, ChevronDown, Layers, BarChart2, TrendingUp, TrendingDown, X } from 'lucide-react';
 
@@ -211,6 +210,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
   const [showCharts, setShowCharts] = useState(false);
   const [chartMode, setChartMode] = useState('activo');
   const [openSections, setOpenSections] = useState({});
+  const [activeSection, setActiveSection] = useState('metrics');
   const [showSettings, setShowSettings] = useState(false);
 
   async function fetchGastos(inversionId) {
@@ -226,33 +226,16 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
   // Load user preferences from backend (passed via initPrefs)
   useEffect(() => {
     if (initPrefs) {
-      setOpenSections({
-        ...initPrefs,
-        acciones_usa: initPrefs.acciones_usa || { visible: true, open: false, accordion: true, order: 4 },
-      });
+      setOpenSections(Object.fromEntries(SECTION_DEFS.map(({ key }, index) => [
+        key,
+        { visible: true, order: index, ...(initPrefs[key] || {}) },
+      ])));
     }
   }, [initPrefs]);
 
-  // Helper para renderizar secciones según preferencias
-  function renderSection(key, title, content, opts = {}) {
-    const p = openSections[key] || { visible: true, open: key === 'cuenta', accordion: true };
-    if (p.visible === false) return null;
-    if (p.accordion === false) {
-      // Siempre abierto, sin estilo acordeón: solo título sobre línea divisora
-      return (
-        <div className="mb-4">
-          <div className="py-2 mb-3" style={{ borderBottom: '1px solid var(--color-bw-border)', color: 'var(--color-bw-white)', fontWeight: 600, letterSpacing: 'var(--tracking-bw-wide)' }}>
-            {title}
-          </div>
-          {content}
-        </div>
-      );
-    }
-    return (
-      <Accordion title={title} defaultOpen={!!p.open}>
-        {content}
-      </Accordion>
-    );
+  function renderSection(key, title, content) {
+    if (openSections[key]?.visible === false) return null;
+    return content;
   }
 
   async function handleAddGasto(id) {
@@ -382,6 +365,22 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
     return { costoTotal, ganancia, roi, diffDays, eaPercent, esVendido, totalDivs, dividendYield, eaPrevisto, gananciaPrevista, totalGastosDet, costoOpVenta, usaEM, emPercent, usaEMPrev, emPrevisto };
   }
 
+  const hasSoldInvestments = rows.some(r => r.estado === 'vendido');
+  const orderedSections = SECTION_DEFS
+    .map((section, index) => [
+      section.key,
+      { visible: true, order: index, ...(openSections[section.key] || {}) },
+    ])
+    .sort((a, b) => a[1].order - b[1].order);
+  const availableSections = orderedSections.filter(([key, prefs]) =>
+    prefs.visible !== false
+    && (key !== 'brandlab' || userId === 1)
+    && (key !== 'vendidos' || hasSoldInvestments)
+  );
+  const currentSection = availableSections.some(([key]) => key === activeSection)
+    ? activeSection
+    : availableSections[0]?.[0];
+
   if (loading) return <div className="text-center py-8" style={{ color: 'var(--color-bw-muted)' }}>Cargando...</div>;
   if (error) return <div className="text-center py-8 text-red-500">Error: {error}</div>;
 
@@ -405,16 +404,52 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
 
         <PanelSettings initPrefs={initPrefs} open={showSettings} onClose={() => setShowSettings(false)} onSave={(prefs) => setOpenSections(prefs)} />
 
-        {/* Secciones ordenadas según preferencias */}
-        {(() => {
-          const ordered = Object.keys(openSections).length
-            ? Object.entries(openSections).sort((a, b) => (a[1].order || 0) - (b[1].order || 0))
-            : [
-                ['metrics', {}], ['brandlab', {}], ['portafolio', {}], ['cuenta', {}], ['acciones_usa', {}],
-                ['herramientas', {}], ['ingresar', {}], ['prestamos', {}], ['graficos', {}], ['vendidos', {}]
-              ];
+        <div className="mb-6 border-b border-[var(--color-bw-border)]">
+          <div className="flex overflow-x-auto" role="tablist" aria-label="Secciones del panel">
+            {availableSections.map(([key]) => {
+              const section = SECTION_DEFS.find(item => item.key === key);
+              const selected = key === currentSection;
+              return (
+                <button
+                  key={key}
+                  id={`admin-tab-${key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls="admin-tabpanel"
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => setActiveSection(key)}
+                  onKeyDown={event => {
+                    const index = availableSections.findIndex(([sectionKey]) => sectionKey === key);
+                    let nextIndex;
+                    if (event.key === 'ArrowRight') nextIndex = (index + 1) % availableSections.length;
+                    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + availableSections.length) % availableSections.length;
+                    else if (event.key === 'Home') nextIndex = 0;
+                    else if (event.key === 'End') nextIndex = availableSections.length - 1;
+                    if (nextIndex !== undefined) {
+                      event.preventDefault();
+                      event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[nextIndex]?.focus();
+                      setActiveSection(availableSections[nextIndex][0]);
+                    }
+                  }}
+                  className="shrink-0 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors"
+                  style={{
+                    color: selected ? 'var(--color-bw-white)' : 'var(--color-bw-muted)',
+                    borderColor: selected ? 'var(--color-bw-secondary)' : 'transparent',
+                  }}
+                >
+                  {section?.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-          return ordered.map(([key]) => {
+        {currentSection ? (
+          <div id="admin-tabpanel" role="tabpanel" aria-labelledby={`admin-tab-${currentSection}`}>
+        {/* Contenido de la pestaña seleccionada */}
+        {(() => {
+          return orderedSections.filter(([key]) => key === currentSection).map(([key]) => {
             switch (key) {
               case 'metrics':
                 return renderSection('metrics', 'Métricas generales',
@@ -717,8 +752,8 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
           });
         })()}
 
-        {/* Acordeón Gráficos */}
-        {renderSection('graficos', 'Análisis de Portafolio',
+        {/* Análisis de Portafolio */}
+        {currentSection === 'graficos' && renderSection('graficos', 'Análisis de Portafolio',
           <div className="p-6">
             <div className="flex justify-end mb-6">
               <div className="flex p-1" style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border)' }}>
@@ -741,8 +776,8 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
           </div>
         )}
 
-        {/* Acordeón Vendidos */}
-        {rows.some(r => r.estado === 'vendido') && renderSection('vendidos', 'Inversiones Liquidadas (Vendidas)',
+        {/* Inversiones liquidadas */}
+        {currentSection === 'vendidos' && hasSoldInvestments && renderSection('vendidos', 'Inversiones Liquidadas (Vendidas)',
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead style={{ background: 'var(--color-bw-raised)' }}>
@@ -863,6 +898,12 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                 </div>
               </div>
             )}
+          </div>
+        ) : (
+          <div className="py-12 text-center text-sm" style={{ color: 'var(--color-bw-muted)' }}>
+            No hay módulos habilitados. Activa alguna sección desde Preferencias.
+          </div>
+        )}
 
         {/* --- Modales de Acción --- */}
         {editingRow && (

@@ -4,7 +4,7 @@ import { X, Settings, ChevronUp, ChevronDown } from 'lucide-react';
 const KEY_PREFIX = 'bw.admin.openSections.';
 
 // Definición de secciones disponibles con su orden por defecto
-const SECTION_DEFS = [
+export const SECTION_DEFS = [
   { key: 'metrics', label: 'Métricas generales' },
   { key: 'brandlab', label: 'BrandLab' },
   { key: 'portafolio', label: 'Portafolio General' },
@@ -18,16 +18,16 @@ const SECTION_DEFS = [
 ];
 
 const DEFAULT_PREFS = {
-  metrics: { visible: true, open: true, accordion: true, order: 0 },
-  brandlab: { visible: true, open: false, accordion: true, order: 1 },
-  portafolio: { visible: true, open: false, accordion: true, order: 2 },
-  cuenta: { visible: true, open: true, accordion: true, order: 3 },
-  acciones_usa: { visible: true, open: false, accordion: true, order: 4 },
-  herramientas: { visible: true, open: false, accordion: true, order: 5 },
-  ingresar: { visible: true, open: false, accordion: true, order: 6 },
-  prestamos: { visible: true, open: false, accordion: true, order: 7 },
-  graficos: { visible: true, open: false, accordion: true, order: 8 },
-  vendidos: { visible: true, open: false, accordion: true, order: 9 },
+  metrics: { visible: true, order: 0 },
+  brandlab: { visible: true, order: 1 },
+  portafolio: { visible: true, order: 2 },
+  cuenta: { visible: true, order: 3 },
+  acciones_usa: { visible: true, order: 4 },
+  herramientas: { visible: true, order: 5 },
+  ingresar: { visible: true, order: 6 },
+  prestamos: { visible: true, order: 7 },
+  graficos: { visible: true, order: 8 },
+  vendidos: { visible: true, order: 9 },
 };
 
 // Subcomponente: Checkbox técnico alineado al Design System
@@ -98,12 +98,13 @@ export default function PanelSettings({ initPrefs, open, onClose, onSave }) {
   async function save() {
     setSaving(true);
     try {
-      await fetch(import.meta.env.PUBLIC_API_URL + '/auth.php', {
+      const response = await fetch(import.meta.env.PUBLIC_API_URL + '/auth.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ action: 'save_prefs', preferencias: prefs })
       });
+      if (!response.ok) throw new Error(`Error HTTP ${response.status}`);
       if (onSave) onSave(prefs);
       onClose();
     } catch (err) {
@@ -132,7 +133,7 @@ export default function PanelSettings({ initPrefs, open, onClose, onSave }) {
               Preferencias del Panel
             </h2>
             <p className="text-[var(--text-bw-sm)] text-[var(--color-bw-muted)]">
-              Personaliza el orden, visibilidad y comportamiento de cada módulo.
+              Elige qué módulos mostrar y ajusta el orden de las pestañas.
             </p>
           </div>
           <button 
@@ -186,16 +187,6 @@ export default function PanelSettings({ initPrefs, open, onClose, onSave }) {
                     checked={!!p.visible} 
                     onChange={() => update(sec.key, 'visible', !p.visible)} 
                     label="Visible" 
-                  />
-                  <SquareCheck 
-                    checked={!!p.accordion} 
-                    onChange={() => update(sec.key, 'accordion', !p.accordion)} 
-                    label="Acordeón" 
-                  />
-                  <SquareCheck 
-                    checked={!!p.open} 
-                    onChange={() => update(sec.key, 'open', !p.open)} 
-                    label="Abierto" 
                   />
                 </div>
               </div>
