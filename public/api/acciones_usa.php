@@ -19,10 +19,13 @@ ensureUSStockTables($pdo);
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'GET') {
     $market = $_GET['mercado'] ?? 'usa';
+    // La tarjeta de patrimonio solo necesita una valoración rápida. Reutiliza
+    // la última cotización disponible y deja las consultas en vivo a la pestaña.
+    $cacheOnly = !empty($_GET['cache_only']);
     $markets = $market === 'todos' ? ['usa', 'colombia', 'europa'] : [$market];
     $portfolios = [];
     foreach ($markets as $portfolioMarket) {
-        $portfolios[$portfolioMarket] = getPortfolio($pdo, $userId, $portfolioMarket, !empty($_GET['refresh']));
+        $portfolios[$portfolioMarket] = getPortfolio($pdo, $userId, $portfolioMarket, !empty($_GET['refresh']), $cacheOnly);
     }
     echo json_encode($market === 'todos' ? $portfolios : $portfolios[$market]);
 } elseif ($method === 'POST') {
@@ -50,7 +53,7 @@ if ($method === 'GET') {
     echo json_encode(['error' => 'Método no permitido']);
 }
 
-function getPortfolio($pdo, $userId, $market, $forceRefresh = false) {
+function getPortfolio($pdo, $userId, $market, $forceRefresh = false, $cacheOnly = false) {
     if (!in_array($market, ['usa', 'colombia', 'europa'], true)) {
         http_response_code(400);
         return ['error' => 'Mercado no válido.'];
@@ -152,7 +155,7 @@ function getPortfolio($pdo, $userId, $market, $forceRefresh = false) {
         $symbol = $holding['simbolo'];
         if ($holding['cantidad'] <= 0.00000001) continue;
         $currency = $holding['moneda'];
-        [$price, $quotedAt, $error] = getMarketQuote($pdo, $symbol, $currency, $forceRefresh);
+        [$price, $quotedAt, $error] = getMarketQuote($pdo, $symbol, $currency, $forceRefresh, $cacheOnly);
         if ($error) $quoteErrors[$symbol] = $error;
         $marketValue = $price === null ? null : $holding['cantidad'] * $price;
         $unrealized = $marketValue === null ? null : $marketValue - $holding['costo_base'];
@@ -204,12 +207,18 @@ function getPortfolio($pdo, $userId, $market, $forceRefresh = false) {
     ];
 }
 
-function getMarketQuote($pdo, $symbol, $currency, $forceRefresh = false) {
+function getMarketQuote($pdo, $symbol, $currency, $forceRefresh = false, $cacheOnly = false) {
     $cached = null;
     $stmt = $pdo->prepare("SELECT precio, moneda, actualizado_en FROM acciones_usa_cotizaciones WHERE simbolo = ?");
     $stmt->execute([$symbol]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($row && $row['moneda'] === $currency) $cached = $row;
+    if ($cacheOnly && $cached) {
+        return [(float)$cached['precio'], $cached['actualizado_en'], null];
+    }
+    if ($cacheOnly) {
+        return [null, null, "No hay una cotización guardada para {$symbol}."];
+    }
     if (!$forceRefresh && $cached && strtotime($cached['actualizado_en']) > time() - 300) {
         return [(float)$cached['precio'], $cached['actualizado_en'], null];
     }

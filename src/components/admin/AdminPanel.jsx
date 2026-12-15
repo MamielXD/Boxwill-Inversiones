@@ -146,7 +146,7 @@ function usePatrimonioData() {
       const [cuentaRes, prestamosRes, accionesRes] = await Promise.all([
         fetch(`${CUENTA_API}?action=metrics`, { credentials: 'include' }),
         fetch(`${PRESTAMOS_API}?action=metrics`, { credentials: 'include' }),
-        fetch(`${import.meta.env.PUBLIC_API_URL}/acciones_usa.php?mercado=todos`, { credentials: 'include' }),
+        fetch(`${import.meta.env.PUBLIC_API_URL}/acciones_usa.php?mercado=todos&cache_only=1`, { credentials: 'include' }),
       ]);
       const [cuentaText, prestamosText, accionesText] = await Promise.all([
         cuentaRes.text(), prestamosRes.text(), accionesRes.text(),
