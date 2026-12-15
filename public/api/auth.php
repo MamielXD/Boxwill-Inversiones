@@ -20,11 +20,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-ensureTables();
-
 $method = $_SERVER['REQUEST_METHOD'];
 
 if ($method === 'POST') {
+    // Las verificaciones de sesión son frecuentes; la inicialización de tablas
+    // solo hace falta al iniciar sesión o guardar preferencias.
+    ensureTables();
     $data = json_decode(file_get_contents('php://input'), true);
     
     // Guardar preferencias si la acción es save_prefs
