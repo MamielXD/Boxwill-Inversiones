@@ -13,7 +13,7 @@ import PrestamosSection from './PrestamosSection';
 import HerramientasSection from './HerramientasSection';
 import PanelSettings, { SECTION_DEFS } from './PanelSettings';
 import DespieceModal from './DespieceModal';
-import { Edit2, Trash2, AlertTriangle, Info, DollarSign, PlusCircle, Wrench, Boxes, ChevronUp, ChevronDown, Layers, BarChart2, TrendingUp, TrendingDown, X } from 'lucide-react';
+import { Edit2, Trash2, AlertTriangle, Info, DollarSign, PlusCircle, Wrench, Boxes, ChevronUp, ChevronDown, Layers, BarChart2, TrendingUp, TrendingDown, X, LayoutDashboard, Settings2, LogOut } from 'lucide-react';
 
 const API_URL = import.meta.env.PUBLIC_API_URL + '/inversiones.php';
 const CUENTA_API = import.meta.env.PUBLIC_API_URL + '/cuenta.php';
@@ -398,16 +398,24 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
       <div className="max-w-7xl mx-auto">
 
         {/* Header */}
-        <header className="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-6" style={S.sectionDivider}>
-          <div>
-            <h1 className="text-2xl font-bold mb-1" style={{ color: 'var(--color-bw-white)', letterSpacing: 'var(--tracking-bw-tight)', fontFamily: 'var(--font-bw-display)' }}>
-              Panel de Administración
-            </h1>
-            <p className="text-sm" style={{ color: 'var(--color-bw-muted)' }}>Gestiona flujo de caja y rentabilidad real</p>
+        <header className="mb-8 p-5 sm:p-7 flex flex-col md:flex-row justify-between items-start md:items-center gap-6" style={{ ...S.card, borderTop: '2px solid var(--color-bw-accent)' }}>
+          <div className="flex items-start gap-4">
+            <div className="hidden sm:flex w-12 h-12 shrink-0 items-center justify-center" style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border-strong)', color: 'var(--color-bw-accent)' }}>
+              <LayoutDashboard size={21} strokeWidth={1.6} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-[10px] font-semibold uppercase" style={{ color: 'var(--color-bw-accent)', letterSpacing: 'var(--tracking-bw-wide)' }}>BOXWILL <span aria-hidden="true" className="mx-1">/</span> CENTRO DE CONTROL</span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold mb-1" style={{ color: 'var(--color-bw-white)', letterSpacing: 'var(--tracking-bw-tight)', fontFamily: 'var(--font-bw-display)' }}>
+                Panel de Administración
+              </h1>
+              <p className="text-sm" style={{ color: 'var(--color-bw-secondary)' }}>Gestiona flujo de caja y rentabilidad real</p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setShowSettings(true)} title="Preferencias" className="bw-btn-ghost text-sm px-3 py-2">⚙</button>
-            <button onClick={onLogout} className="bw-btn-ghost text-sm px-4 py-2">Cerrar Sesión</button>
+          <div className="flex items-center gap-2 w-full md:w-auto">
+            <button onClick={() => setShowSettings(true)} title="Preferencias" aria-label="Preferencias" className="bw-btn-ghost text-sm px-3 py-2.5"><Settings2 size={16} /></button>
+            <button onClick={onLogout} className="bw-btn-ghost text-sm px-4 py-2.5 flex items-center justify-center gap-2 flex-1 md:flex-none"><LogOut size={15} /><span>Cerrar sesión</span></button>
           </div>
         </header>
 
