@@ -19,6 +19,7 @@ const API_URL = import.meta.env.PUBLIC_API_URL + '/inversiones.php';
 const CUENTA_API = import.meta.env.PUBLIC_API_URL + '/cuenta.php';
 const PRESTAMOS_API = import.meta.env.PUBLIC_API_URL + '/prestamos.php';
 const HERRAMIENTAS_API = import.meta.env.PUBLIC_API_URL + '/herramientas.php';
+const ACCIONES_API = import.meta.env.PUBLIC_API_URL + '/acciones_usa.php';
 
 function parseApiJson(response, text, label) {
   try {
@@ -71,8 +72,30 @@ function useInversiones() {
   async function fetchMetrics() {
     try {
       const res = await fetch(`${API_URL}?metrics=true`, { credentials: 'include' });
-      if (!res.ok) throw new Error('Error al cargar métricas');
-      setMetrics(await res.json());
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error al cargar métricas');
+
+      try {
+        const accionesRes = await fetch(`${ACCIONES_API}?mercado=todos&cache_only=1`, { credentials: 'include' });
+        const accionesData = await accionesRes.json();
+        if (accionesRes.ok) {
+          const markets = ['usa', 'colombia', 'europa'].map(market => accionesData[market] || {});
+          const appendStockMetrics = (items, field) => {
+            const values = markets.map(market => market[field]);
+            if (!values.every(value => value != null && Number.isFinite(Number(value)))) return items;
+            const stockValue = values.reduce((sum, value) => sum + Number(value), 0);
+            return stockValue > 0
+              ? [...items.filter(item => item.categoria !== 'Acciones en Bolsa'), { categoria: 'Acciones en Bolsa', total: stockValue }]
+              : items;
+          };
+
+          data.distribucion = appendStockMetrics(data.distribucion || [], 'costo_base');
+          data.distribucion_activa = appendStockMetrics(data.distribucion_activa || [], 'valor_mercado_cop');
+        }
+      } catch (accionesError) {
+        console.error('Error al cargar valoración de acciones para el análisis:', accionesError);
+      }
+      setMetrics(data);
     } catch (err) {
       console.error('Error al cargar métricas:', err);
     }
@@ -441,7 +464,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                 return renderSection('cuenta', 'Cuentas y balances',
                   <CuentaBancariaSection onTasaChange={setTasaOportunidad} globalMetrics={metrics} onChanged={fetchPatrimonio} />);
               case 'acciones_usa':
-                return renderSection('acciones_usa', 'Acciones y ETFs', <AccionesSection onChanged={fetchPatrimonio} />);
+                return renderSection('acciones_usa', 'Acciones y ETFs', <AccionesSection onChanged={async () => { await Promise.all([fetchPatrimonio(), fetchMetrics()]); }} />);
               case 'herramientas':
                 return renderSection('herramientas', 'Herramientas e Inventario', <HerramientasSection onSaved={async () => { await fetchInversiones(); await fetchMetrics(); }} />);
               case 'prestamos':
