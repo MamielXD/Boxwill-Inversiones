@@ -228,12 +228,14 @@ function ensureTables(): void {
         nombre_banco VARCHAR(100) DEFAULT 'Cuenta Alto Rendimiento',
         tasa_rendimiento DECIMAL(5,2) DEFAULT 8.00,
         porcentaje_salario DECIMAL(5,2) DEFAULT 0.00,
-        tasa_usura_ea DECIMAL(6,2) DEFAULT 29.50,
+        ibc_ea DECIMAL(6,2) DEFAULT 19.51,
+        tasa_usura_ea DECIMAL(6,2) DEFAULT 29.27,
         participacion_usuario DECIMAL(5,2) DEFAULT 50.00,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )");
     safeAlter($pdo, "ALTER TABLE cuenta_config ADD COLUMN porcentaje_salario DECIMAL(5,2) DEFAULT 0.00");
-    safeAlter($pdo, "ALTER TABLE cuenta_config ADD COLUMN tasa_usura_ea DECIMAL(6,2) DEFAULT 29.50");
+    safeAlter($pdo, "ALTER TABLE cuenta_config ADD COLUMN ibc_ea DECIMAL(6,2) DEFAULT 19.51");
+    safeAlter($pdo, "ALTER TABLE cuenta_config ADD COLUMN tasa_usura_ea DECIMAL(6,2) DEFAULT 29.27");
     safeAlter($pdo, "ALTER TABLE cuenta_config ADD COLUMN participacion_usuario DECIMAL(5,2) DEFAULT 50.00");
 
     // Backfill idempotente: enlazar prestatarios existentes sin cliente_id
@@ -304,7 +306,8 @@ function obtenerCuentaConfig(PDO $pdo, int $userId): array {
             'nombre_banco' => 'Cuenta Alto Rendimiento',
             'tasa_rendimiento' => 8.00,
             'porcentaje_salario' => 0.00,
-            'tasa_usura_ea' => 29.50,
+            'ibc_ea' => PV_IBC_EA_DEFAULT,
+            'tasa_usura_ea' => PV_USURA_EA_DEFAULT,
             'participacion_usuario' => 50.00,
         ];
     }
@@ -315,10 +318,16 @@ function getPrestamosConfig(): void {
     global $pdo;
     $userId = $_SESSION['user_id'];
     $cfg = obtenerCuentaConfig($pdo, $userId);
+    $ibcEA = floatval($cfg['ibc_ea'] ?? PV_IBC_EA_DEFAULT);
+    $usuraEA = floatval($cfg['tasa_usura_ea'] ?? round($ibcEA * 1.5, 2));
     echo json_encode([
         'tasa_rendimiento' => floatval($cfg['tasa_rendimiento'] ?? 8.0),
         'porcentaje_salario' => floatval($cfg['porcentaje_salario'] ?? 0.0),
-        'tasa_usura_ea' => floatval($cfg['tasa_usura_ea'] ?? 29.50),
+        'ibc_ea' => $ibcEA,
+        'tasa_usura_ea' => $usuraEA,
+        'tasa_usura_mensual' => pvEASimpleAMensual($usuraEA),
+        'tasa_civil_ea' => PV_CIVIL_EA_DEFAULT,
+        'tasa_civil_mensual' => pvEASimpleAMensual(PV_CIVIL_EA_DEFAULT),
         'participacion_usuario' => floatval($cfg['participacion_usuario'] ?? 50.0),
     ]);
 }
@@ -422,11 +431,13 @@ function getPrestamos(): void {
 
     $ids = array_column($prestamos, 'id');
     $pagosPorPrestamo = cargarPagosPorPrestamos($pdo, $userId, $ids);
+    $cfg = obtenerCuentaConfig($pdo, $userId);
+    $usuraEA = floatval($cfg['tasa_usura_ea'] ?? PV_USURA_EA_DEFAULT);
     $hoy = date('Y-m-d');
 
-    $resultado = array_map(function ($prestamo) use ($pagosPorPrestamo, $hoy) {
+    $resultado = array_map(function ($prestamo) use ($pagosPorPrestamo, $hoy, $usuraEA) {
         $pagos = $pagosPorPrestamo[intval($prestamo['id'])] ?? [];
-        $enr = pvEnriquecerPrestamo($prestamo, $pagos, $hoy);
+        $enr = pvEnriquecerPrestamo($prestamo, $pagos, $hoy, $usuraEA);
         $enr['num_pagos'] = count(array_filter($pagos, fn($pg) => ($pg['tipo_pago'] ?? 'cuota') !== 'cesion_previa'));
         return $enr;
     }, $prestamos);
@@ -500,8 +511,10 @@ function getLiquidacion(int $id, ?string $fecha): void {
 
     $pagosMap = cargarPagosPorPrestamos($pdo, $userId, [$id]);
     $pagos = $pagosMap[$id] ?? [];
+    $cfg = obtenerCuentaConfig($pdo, $userId);
+    $usuraEA = floatval($cfg['tasa_usura_ea'] ?? PV_USURA_EA_DEFAULT);
     $fechaEvaluacion = $fecha ?: date('Y-m-d');
-    $estado = pvCalcularEstadoPrestamo($prestamo, $pagos, $fechaEvaluacion);
+    $estado = pvCalcularEstadoPrestamo($prestamo, $pagos, $fechaEvaluacion, $usuraEA);
 
     echo json_encode([
         'fecha' => $fechaEvaluacion,
@@ -525,6 +538,8 @@ function getMetrics(): void {
     $stmt->execute([$userId]);
     $prestamos = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $pagosPorPrestamo = cargarPagosPorPrestamos($pdo, $userId, array_column($prestamos, 'id'));
+    $cfg = obtenerCuentaConfig($pdo, $userId);
+    $usuraEA = floatval($cfg['tasa_usura_ea'] ?? PV_USURA_EA_DEFAULT);
     $hoy = date('Y-m-d');
 
     $totalPrestado = 0.0;
@@ -555,7 +570,7 @@ function getMetrics(): void {
 
     foreach ($prestamos as $p) {
         $pagos = $pagosPorPrestamo[intval($p['id'])] ?? [];
-        $e = pvCalcularEstadoPrestamo($p, $pagos, $hoy);
+        $e = pvCalcularEstadoPrestamo($p, $pagos, $hoy, $usuraEA);
         $estadoRaw = $p['estado'] ?? 'activo';
 
         // No duplicar capital colocado en préstamos hijos de una refinanciación
@@ -1158,7 +1173,9 @@ function addPago(array $data): void {
         }
 
         $pagosPrevios = cargarPagosPorPrestamos($pdo, $userId, [$prestamoId])[$prestamoId] ?? [];
-        $estadoPrevio = pvCalcularEstadoPrestamo($prestamo, $pagosPrevios, $fecha);
+        $cfg = obtenerCuentaConfig($pdo, $userId);
+        $usuraEA = floatval($cfg['tasa_usura_ea'] ?? PV_USURA_EA_DEFAULT);
+        $estadoPrevio = pvCalcularEstadoPrestamo($prestamo, $pagosPrevios, $fecha, $usuraEA);
 
         if ($tipoPago !== 'liquidacion' && $monto + 0.01 >= floatval($estadoPrevio['monto_liquidacion_con_mora']) && floatval($estadoPrevio['saldo_capital']) > 0) {
             $tipoPago = 'liquidacion';

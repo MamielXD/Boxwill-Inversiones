@@ -19,7 +19,9 @@ if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
 const PV_DIAS_SIN_INTERES_DEFAULT = 10;
 const PV_DIAS_COMERCIALES_MES = 30;
 const PV_DIAS_GRACIA_DEFAULT = 5;
-const PV_TASA_MORA_SUPLETORIA_MENSUAL = 2.2;
+const PV_IBC_EA_DEFAULT = 19.51;
+const PV_USURA_EA_DEFAULT = 29.27;
+const PV_CIVIL_EA_DEFAULT = 6.00;
 
 function pvParseDate(?string $value): DateTimeImmutable {
     $clean = $value ? substr(trim($value), 0, 10) : date('Y-m-d');
@@ -75,6 +77,11 @@ function pvCalcularTasaEA(float $tasaMensual): float {
     return round((pow(1 + ($tasaMensual / 100.0), 12) - 1) * 100.0, 2);
 }
 
+function pvEASimpleAMensual(float $tasaEA): float {
+    if ($tasaEA <= 0) return 0.0;
+    return round((pow(1 + ($tasaEA / 100.0), 1.0 / 12.0) - 1.0) * 100.0, 4);
+}
+
 function pvCalcularCuotaFija(float $monto, float $tasaPeriodoPct, int $numCuotas): float {
     $n = max(1, $numCuotas);
     if ($tasaPeriodoPct <= 0) {
@@ -84,15 +91,27 @@ function pvCalcularCuotaFija(float $monto, float $tasaPeriodoPct, int $numCuotas
     return $monto * ($r * pow(1 + $r, $n)) / (pow(1 + $r, $n) - 1);
 }
 
-function pvResolverTasaMora(array $prestamo): float {
+/**
+ * Resuelve la tasa de mora mensual aplicable respetando siempre el techo legal de usura:
+ * - Si se pactó tasa de mora: MIN(tasa_mora_pactada, tasa_usura_mensual)
+ * - Si tasa corriente > 0: MIN(tasa_corriente * 1.5, tasa_usura_mensual)
+ * - Si tasa corriente == 0: si hay pagaré usa techo comercial (usura); si es verbal/sin pagaré usa 6% E.A. civil
+ */
+function pvResolverTasaMora(array $prestamo, float $tasaUsuraEA = PV_USURA_EA_DEFAULT): float {
+    $tasaUsuraMensual = pvEASimpleAMensual($tasaUsuraEA);
+    $tasaCivilMensual = pvEASimpleAMensual(PV_CIVIL_EA_DEFAULT);
+
     if (isset($prestamo['tasa_mora_mensual']) && $prestamo['tasa_mora_mensual'] !== null && floatval($prestamo['tasa_mora_mensual']) > 0) {
-        return round(floatval($prestamo['tasa_mora_mensual']), 4);
+        return min(round(floatval($prestamo['tasa_mora_mensual']), 4), $tasaUsuraMensual);
     }
     $tasaCorriente = floatval($prestamo['tasa_mensual'] ?? 0);
     if ($tasaCorriente > 0) {
-        return round($tasaCorriente * 1.5, 4);
+        return min(round($tasaCorriente * 1.5, 4), $tasaUsuraMensual);
     }
-    return PV_TASA_MORA_SUPLETORIA_MENSUAL;
+    if (($prestamo['garantia_tipo'] ?? 'ninguna') === 'pagare') {
+        return $tasaUsuraMensual;
+    }
+    return $tasaCivilMensual;
 }
 
 function pvCalcularInteresDevengado(
@@ -251,7 +270,7 @@ function pvConstruirTabla(
  * - Soporte de modalidades 'amortizacion', 'solo_interes', 'pago_unico'
  * - Cálculo de liquidación anticipada, mora legal, periodo de gracia y aging bucket
  */
-function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCorte): array {
+function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCorte, float $tasaUsuraEA = PV_USURA_EA_DEFAULT): array {
     $monto = floatval($prestamo['monto_original']);
     $tasaMensual = floatval($prestamo['tasa_mensual'] ?? 0);
     $numCuotas = max(1, intval($prestamo['num_cuotas'] ?? 1));
@@ -683,7 +702,7 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
     $diasAtraso = 0;
     $diasGraciaRestantes = 0;
     $interesMora = 0.0;
-    $tasaMoraMensual = pvResolverTasaMora($prestamo);
+    $tasaMoraMensual = pvResolverTasaMora($prestamo, $tasaUsuraEA);
 
     if (!$cerrado && $modalidad !== 'solo_interes' && $proximaCuota) {
         $fechaVenc = $proximaCuota['fecha_vencimiento'];
@@ -775,6 +794,8 @@ function pvCalcularEstadoPrestamo(array $prestamo, array $pagos, string $fechaCo
         'dias_gracia_restantes' => $diasGraciaRestantes,
         'dias_gracia_max' => $diasGraciaMax,
         'tasa_mora_mensual' => round($tasaMoraMensual, 2),
+        'tasa_usura_mensual' => round(pvEASimpleAMensual($tasaUsuraEA), 2),
+        'excede_usura' => pvCalcularTasaEA($tasaMensual) > $tasaUsuraEA,
         'interes_mora' => $interesMora,
         'cuota_con_mora' => $cuotaConMora,
         'monto_liquidacion_con_mora' => $montoLiquidacionConMora,
@@ -838,8 +859,8 @@ function pvAnotarDesglosesLegacy(array $prestamo, array $pagos, string $fechaCor
     return $pagos;
 }
 
-function pvEnriquecerPrestamo(array $prestamo, array $pagos, string $fechaEvaluacion): array {
-    $estado = pvCalcularEstadoPrestamo($prestamo, $pagos, $fechaEvaluacion);
+function pvEnriquecerPrestamo(array $prestamo, array $pagos, string $fechaEvaluacion, float $tasaUsuraEA = PV_USURA_EA_DEFAULT): array {
+    $estado = pvCalcularEstadoPrestamo($prestamo, $pagos, $fechaEvaluacion, $tasaUsuraEA);
     $monto = floatval($prestamo['monto_original']);
     $totalProg = $estado['total_programado'];
 
@@ -870,6 +891,8 @@ function pvEnriquecerPrestamo(array $prestamo, array $pagos, string $fechaEvalua
         'dias_gracia_restantes' => $estado['dias_gracia_restantes'],
         'dias_gracia_max' => $estado['dias_gracia_max'],
         'tasa_mora_mensual' => $estado['tasa_mora_mensual'],
+        'tasa_usura_mensual' => $estado['tasa_usura_mensual'],
+        'excede_usura' => $estado['excede_usura'],
         'interes_mora' => $estado['interes_mora'],
         'cuota_con_mora' => $estado['cuota_con_mora'],
         'monto_liquidacion_con_mora' => $estado['monto_liquidacion_con_mora'],

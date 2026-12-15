@@ -55,13 +55,15 @@ function ensureTables() {
         nombre_banco VARCHAR(100) DEFAULT 'Cuenta Alto Rendimiento',
         tasa_rendimiento DECIMAL(5,2) DEFAULT 8.00,
         porcentaje_salario DECIMAL(5,2) DEFAULT 0.00,
-        tasa_usura_ea DECIMAL(6,2) DEFAULT 29.50,
+        ibc_ea DECIMAL(6,2) DEFAULT 19.51,
+        tasa_usura_ea DECIMAL(6,2) DEFAULT 29.27,
         participacion_usuario DECIMAL(5,2) DEFAULT 50.00,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )");
 
     try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN porcentaje_salario DECIMAL(5,2) DEFAULT 0.00"); } catch (Exception $e) {}
-    try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN tasa_usura_ea DECIMAL(6,2) DEFAULT 29.50"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN ibc_ea DECIMAL(6,2) DEFAULT 19.51"); } catch (Exception $e) {}
+    try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN tasa_usura_ea DECIMAL(6,2) DEFAULT 29.27"); } catch (Exception $e) {}
     try { $pdo->exec("ALTER TABLE cuenta_config ADD COLUMN participacion_usuario DECIMAL(5,2) DEFAULT 50.00"); } catch (Exception $e) {}
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS cuenta_movimientos (
@@ -262,7 +264,8 @@ function updateConfig($data) {
     $nombre = !empty($data['nombre_banco']) ? trim($data['nombre_banco']) : 'Cuenta Alto Rendimiento';
     $tasa = isset($data['tasa_rendimiento']) ? floatval($data['tasa_rendimiento']) : 8.00;
     $salario = isset($data['porcentaje_salario']) ? floatval($data['porcentaje_salario']) : null;
-    $tasaUsura = isset($data['tasa_usura_ea']) ? floatval($data['tasa_usura_ea']) : null;
+    $ibcEa = isset($data['ibc_ea']) ? floatval($data['ibc_ea']) : null;
+    $tasaUsura = isset($data['tasa_usura_ea']) ? floatval($data['tasa_usura_ea']) : ($ibcEa !== null ? round($ibcEa * 1.5, 2) : null);
     $participacion = isset($data['participacion_usuario']) ? floatval($data['participacion_usuario']) : null;
 
     if ($tasa < 0 || $tasa > 100) {
@@ -274,6 +277,7 @@ function updateConfig($data) {
     $fields = ['nombre_banco = ?', 'tasa_rendimiento = ?'];
     $params = [$nombre, $tasa];
     if ($salario !== null) { $fields[] = 'porcentaje_salario = ?'; $params[] = $salario; }
+    if ($ibcEa !== null) { $fields[] = 'ibc_ea = ?'; $params[] = $ibcEa; }
     if ($tasaUsura !== null) { $fields[] = 'tasa_usura_ea = ?'; $params[] = $tasaUsura; }
     if ($participacion !== null) { $fields[] = 'participacion_usuario = ?'; $params[] = $participacion; }
     $params[] = $userId;
@@ -418,7 +422,8 @@ function getMetrics() {
             'rendimiento_anual_proyectado' => round($rendimientoAnual, 2),
             'tasa_rendimiento' => $tasa,
             'porcentaje_salario' => $porcentaje_salario,
-            'tasa_usura_ea' => floatval($cfg['tasa_usura_ea'] ?? 29.50),
+            'ibc_ea' => floatval($cfg['ibc_ea'] ?? 19.51),
+            'tasa_usura_ea' => floatval($cfg['tasa_usura_ea'] ?? 29.27),
             'participacion_usuario' => floatval($cfg['participacion_usuario'] ?? 50.00),
             'nombre_banco' => $account['nombre'] ?? ($cfg['nombre_banco'] ?? 'Cuenta Alto Rendimiento'),
             'moneda' => $account['moneda'] ?? 'COP',

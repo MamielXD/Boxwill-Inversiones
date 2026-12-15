@@ -9,9 +9,10 @@ import RefinanciarModal from './RefinanciarModal';
 import ClientesModal from './prestamos/ClientesModal';
 import SimuladorDecisionModal from './prestamos/SimuladorDecisionModal';
 import ComprarCarteraModal from './prestamos/ComprarCarteraModal';
+import PagareModal from './prestamos/PagareModal';
 import PrestamoCard from './prestamos/PrestamoCard';
 import {
-  API_URL, S, fmt, fmtCompact, calcEA, calcNA,
+  API_URL, CUENTA_API_URL, S, fmt, fmtCompact, calcEA, calcNA,
   MODALIDADES, PERIODICIDADES, LINEAS_CREDITO, GARANTIAS, AGING_META,
   calcularPreviewLocal, getPeriodicidadMeta,
 } from './prestamos/prestamosUtils';
@@ -67,8 +68,11 @@ function NuevoPrestamoForm({ clientes, config, initialDraft, onSaved, onCancel, 
   }, [f.monto_original, f.tasa_mensual, f.num_cuotas, f.comision, f.comision_tipo, f.modalidad, f.periodicidad, f.fecha_inicio]);
 
   const tasaEA = parseFloat(calcEA(f.tasa_mensual));
-  const usuraEA = parseFloat(config?.tasa_usura_ea ?? 29.5);
+  const usuraEA = parseFloat(config?.tasa_usura_ea ?? 29.27);
+  const usuraMensual = parseFloat(config?.tasa_usura_mensual ?? ((Math.pow(1 + usuraEA / 100, 1 / 12) - 1) * 100).toFixed(2));
+  const civilMensual = parseFloat(config?.tasa_civil_mensual ?? 0.49);
   const superaUsura = parseFloat(f.tasa_mensual || 0) > 0 && tasaEA > usuraEA;
+  const moraSuperaUsura = f.tasa_mora_mensual !== '' && parseFloat(f.tasa_mora_mensual) > usuraMensual;
   const perMeta = getPeriodicidadMeta(f.periodicidad);
 
   const clienteSel = clientes.find((c) => String(c.id) === String(f.cliente_id));
@@ -202,9 +206,20 @@ function NuevoPrestamoForm({ clientes, config, initialDraft, onSaved, onCancel, 
             min="0"
             value={f.tasa_mora_mensual}
             onChange={(e) => setF({ ...f, tasa_mora_mensual: e.target.value })}
-            placeholder={parseFloat(f.tasa_mensual) > 0 ? `Auto: ${(parseFloat(f.tasa_mensual) * 1.5).toFixed(2)}% (1.5x)` : 'Auto: 2.2%'}
+            placeholder={
+              parseFloat(f.tasa_mensual) > 0
+                ? `Auto: ${Math.min(parseFloat(f.tasa_mensual) * 1.5, usuraMensual).toFixed(2)}% (máx. usura ${usuraMensual}%)`
+                : f.garantia_tipo === 'pagare'
+                  ? `Auto: ${usuraMensual}% (Pagaré / Usura)`
+                  : `Auto: ${civilMensual}% (6% E.A. civil)`
+            }
             style={S.input}
           />
+          {moraSuperaUsura && (
+            <p className="text-[11px] text-amber-400 mt-1">
+              El sistema limitará la mora al techo legal vigente ({usuraMensual}%/m · {usuraEA}% E.A.).
+            </p>
+          )}
         </div>
 
         <div>
@@ -346,6 +361,9 @@ export default function PrestamosSection({ onChanged }) {
 
   const [editingPrestamo, setEditingPrestamo] = useState(null);
   const [refinanciandoPrestamo, setRefinanciandoPrestamo] = useState(null);
+  const [pagarePrestamo, setPagarePrestamo] = useState(null);
+  const [editingIBC, setEditingIBC] = useState(false);
+  const [ibcInput, setIbcInput] = useState('19.51');
 
   // Filtros y vista escalable
   const [search, setSearch] = useState('');
@@ -369,7 +387,11 @@ export default function PrestamosSection({ onChanged }) {
       if (mRes.ok) setMetrics(await mRes.json());
       if (cRes.ok) setClientes(await cRes.json());
       if (aRes.ok) setAlertas(await aRes.json());
-      if (cfgRes.ok) setConfig(await cfgRes.json());
+      if (cfgRes.ok) {
+        const cfgData = await cfgRes.json();
+        setConfig(cfgData);
+        setIbcInput(String(cfgData.ibc_ea ?? 19.51));
+      }
     } catch (error) {
       console.error(error);
     } finally {
@@ -419,6 +441,33 @@ export default function PrestamosSection({ onChanged }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al castigar');
       await notifyAndReload();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleSaveIBC(e) {
+    e.preventDefault();
+    const ibc = parseFloat(ibcInput);
+    if (isNaN(ibc) || ibc < 0) return alert('IBC inválido');
+    try {
+      const cfgRes = await fetch(`${CUENTA_API_URL}?action=config`, { credentials: 'include' });
+      const actual = cfgRes.ok ? await cfgRes.json() : {};
+      const res = await fetch(`${CUENTA_API_URL}?action=config`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre_banco: actual.nombre_banco || 'Cuenta Alto Rendimiento',
+          tasa_rendimiento: parseFloat(actual.tasa_rendimiento ?? 8),
+          porcentaje_salario: parseFloat(actual.porcentaje_salario ?? 0),
+          ibc_ea: ibc,
+          tasa_usura_ea: parseFloat((ibc * 1.5).toFixed(2)),
+        }),
+      });
+      if (!res.ok) throw new Error('Error guardando IBC');
+      setEditingIBC(false);
+      await fetchAll();
     } catch (err) {
       alert(err.message);
     }
@@ -497,6 +546,15 @@ export default function PrestamosSection({ onChanged }) {
         />
       )}
 
+      {pagarePrestamo && (
+        <PagareModal
+          prestamo={pagarePrestamo}
+          cliente={clientes.find((c) => String(c.id) === String(pagarePrestamo.cliente_id))}
+          config={config}
+          onClose={() => setPagarePrestamo(null)}
+        />
+      )}
+
       {/* Header Empresarial */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">
@@ -505,9 +563,36 @@ export default function PrestamosSection({ onChanged }) {
           </div>
           <div>
             <h2 className="text-base font-bold" style={{ color: 'var(--color-bw-white)' }}>Cartera de Préstamos · Unidad de Negocio</h2>
-            <p className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>
-              Originación comercial, compra de cartera, mora legal y cobranza
+            <p className="text-xs flex items-center gap-2 flex-wrap" style={{ color: 'var(--color-bw-muted)' }}>
+              <span>Originación comercial, compra de cartera, mora legal y cobranza</span>
+              {config && !editingIBC && (
+                <button
+                  type="button"
+                  onClick={() => setEditingIBC(true)}
+                  className="text-[11px] text-cyan-400 hover:underline"
+                  title="Actualizar Interés Bancario Corriente (Superfinanciera)"
+                >
+                  · IBC: {config.ibc_ea}% E.A. → Usura: {config.tasa_usura_ea}% E.A. ({config.tasa_usura_mensual}%/m) ✎
+                </button>
+              )}
             </p>
+            {editingIBC && (
+              <form onSubmit={handleSaveIBC} className="flex items-center gap-2 mt-1.5 text-xs">
+                <span style={{ color: 'var(--color-bw-muted)' }}>IBC E.A. (%):</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={ibcInput}
+                  onChange={(e) => setIbcInput(e.target.value)}
+                  className="w-20 px-2 py-0.5 text-xs text-cyan-300"
+                  style={{ ...S.raised, borderRadius: 0 }}
+                />
+                <span style={{ color: 'var(--color-bw-secondary)' }}>→ Usura: {(parseFloat(ibcInput || 0) * 1.5).toFixed(2)}% E.A.</span>
+                <button type="submit" className="px-2 py-0.5 text-white bg-cyan-700">Guardar</button>
+                <button type="button" onClick={() => setEditingIBC(false)} style={{ color: 'var(--color-bw-muted)' }}>✕</button>
+              </form>
+            )}
           </div>
         </div>
 
@@ -798,6 +883,7 @@ export default function PrestamosSection({ onChanged }) {
               onEdit={setEditingPrestamo}
               onRefinanciar={setRefinanciandoPrestamo}
               onCastigar={handleCastigar}
+              onPagare={setPagarePrestamo}
             />
           ))}
         </div>

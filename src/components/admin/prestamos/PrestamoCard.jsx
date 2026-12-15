@@ -2,13 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { getLocalDateInput } from '../../../utils/localDate';
 import {
   HandCoins, ChevronDown, ChevronUp, Trash2, Check, Landmark,
-  AlertCircle, AlertTriangle, Pencil, Copy, ShieldCheck, ArrowRightLeft, Ban, Receipt,
+  AlertCircle, AlertTriangle, Pencil, Copy, ShieldCheck, ArrowRightLeft, Ban, Receipt, FileText,
 } from 'lucide-react';
 import {
   API_URL, S, fmt, fmtPct, calcEA, calcNA, getPeriodicidadMeta, GARANTIAS,
 } from './prestamosUtils';
 
-export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit, onRefinanciar, onCastigar }) {
+export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit, onRefinanciar, onCastigar, onPagare }) {
   const [expanded, setExpanded] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState('tabla'); // 'tabla' | 'pagos'
   const [showPagoForm, setShowPagoForm] = useState(false);
@@ -445,6 +445,16 @@ export default function PrestamoCard({ prestamo, onPagoAdded, onDeleted, onEdit,
           </button>
 
           <div className="flex gap-1.5 ml-auto">
+            {onPagare && (
+              <button
+                onClick={() => onPagare(prestamo)}
+                title="Generar Pagaré / Carta de Instrucciones"
+                className="flex items-center gap-1 px-2.5 py-1.5 text-xs transition-colors text-violet-300 hover:text-white"
+                style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.25)', borderRadius: 0 }}
+              >
+                <FileText size={11} /> Pagaré
+              </button>
+            )}
             {estaActivo && onCastigar && (
               <button
                 onClick={() => onCastigar(prestamo)}
