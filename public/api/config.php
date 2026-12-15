@@ -1,6 +1,5 @@
 <?php
 // api/config.php
-// api/config.php
 
 // Lista de dominios permitidos para CORS con credenciales
 $allowed_origins = [

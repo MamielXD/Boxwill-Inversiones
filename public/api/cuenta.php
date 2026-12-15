@@ -84,14 +84,12 @@ function ensureTables() {
     $stmtName->execute([$_SESSION['user_id']]);
     $defaultName = $stmtName->fetchColumn() ?: 'Cuenta Alto Rendimiento';
     ensureBankAccountSchema($pdo, (int)$_SESSION['user_id'], $defaultName);
-    ensureCurrencyTables($pdo);
 }
 
 function getAccounts() {
     global $pdo;
     $userId = $_SESSION['user_id'];
     try {
-        ensureBankAccountSchema($pdo, $userId, 'Cuenta Alto Rendimiento');
         $stmt = $pdo->prepare("SELECT a.id, a.nombre, a.moneda, a.tipo,
             COALESCE(SUM(CASE WHEN m.tipo IN ('deposito','rendimiento','interes_prestamo') THEN m.monto
                 WHEN m.tipo IN ('retiro','gasto','nomina') THEN -m.monto ELSE 0 END), 0) AS saldo

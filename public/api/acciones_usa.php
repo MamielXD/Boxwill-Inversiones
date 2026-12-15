@@ -15,7 +15,6 @@ session_write_close();
 
 $userId = (int)$_SESSION['user_id'];
 ensureBankAccountSchema($pdo, $userId);
-ensureCurrencyTables($pdo);
 ensureUSStockTables($pdo);
 
 $method = $_SERVER['REQUEST_METHOD'];
