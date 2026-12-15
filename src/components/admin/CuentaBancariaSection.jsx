@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { getLocalDateInput } from '../../utils/localDate';
 import { Landmark, TrendingUp, Plus, ArrowUpCircle, ArrowDownCircle, RefreshCw, Trash2, X, Settings, Check, ArrowUp, ArrowDown, Edit2, Clock, CheckCircle2 } from 'lucide-react';
 
@@ -29,6 +29,7 @@ const SAVE_BG = {
 };
 
 export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onChanged }) {
+  const skipAccountReload = useRef(false);
   const [metrics, setMetrics]         = useState(null);
   const [movimientos, setMovimientos] = useState([]);
   const [accounts, setAccounts] = useState([]);
@@ -60,7 +61,11 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       const activeId = accountRows.some(account => String(account.id) === String(preferredAccountId))
         ? String(preferredAccountId)
         : String(accountRows[0]?.id || '');
-      setSelectedAccount(current => current === activeId ? current : activeId);
+      setSelectedAccount(current => {
+        if (current === activeId) return current;
+        if (!current) skipAccountReload.current = true;
+        return activeId;
+      });
       if (!activeId) throw new Error('No hay cuentas disponibles.');
       const [mRes, movRes] = await Promise.all([
         fetch(`${API_URL}?action=metrics&account_id=${activeId}`, { credentials: 'include' }),
@@ -73,7 +78,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
       setMetrics(m);
       setMovimientos(movs);
       if (onTasaChange) onTasaChange(parseFloat(m.tasa_rendimiento) || 8);
-      if (onChanged) await onChanged();
+      if (onChanged) onChanged();
     } catch (e) {
       console.error('Error Cuenta:', e);
       alert(e.message);
@@ -81,7 +86,13 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
     finally { setLoading(false); }
   }, [onTasaChange, onChanged]);
 
-  useEffect(() => { fetchAll(selectedAccount); }, [fetchAll, selectedAccount]);
+  useEffect(() => {
+    if (skipAccountReload.current) {
+      skipAccountReload.current = false;
+      return;
+    }
+    fetchAll(selectedAccount);
+  }, [fetchAll, selectedAccount]);
 
   async function handleAdd() {
     if (!formData.monto) return alert('Monto obligatorio');

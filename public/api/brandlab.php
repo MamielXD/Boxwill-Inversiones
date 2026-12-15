@@ -42,6 +42,9 @@ if (!$isAutomated && $_SESSION['user_id'] != 1) {
     exit();
 }
 
+// Permite que las consultas paralelas de esta sesión se ejecuten a la vez.
+if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+
 ensureTables();
 
 $method = $_SERVER['REQUEST_METHOD'];

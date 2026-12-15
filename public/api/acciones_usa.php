@@ -10,6 +10,8 @@ if (!isset($_SESSION['authenticated']) || $_SESSION['authenticated'] !== true) {
     echo json_encode(['error' => 'No autenticado']);
     exit();
 }
+// Permite que las consultas paralelas de esta sesión se ejecuten a la vez.
+session_write_close();
 
 $userId = (int)$_SESSION['user_id'];
 ensureBankAccountSchema($pdo, $userId);
