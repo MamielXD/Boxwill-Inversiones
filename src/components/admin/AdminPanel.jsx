@@ -685,12 +685,12 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
               <div className="flex p-1" style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border)' }}>
                 <button onClick={() => setChartMode('activo')}
                   className="px-4 py-1.5 text-xs font-medium transition-colors"
-                  style={{ background: chartMode === 'activo' ? '#2563eb' : 'transparent', color: chartMode === 'activo' ? '#fff' : 'var(--color-bw-muted)', borderRadius: 0 }}>
+                  style={{ background: chartMode === 'activo' ? 'var(--color-bw-accent)' : 'transparent', color: chartMode === 'activo' ? 'var(--color-bw-black)' : 'var(--color-bw-muted)', borderRadius: 0 }}>
                   Actuales
                 </button>
                 <button onClick={() => setChartMode('historico')}
                   className="px-4 py-1.5 text-xs font-medium transition-colors"
-                  style={{ background: chartMode === 'historico' ? '#4f46e5' : 'transparent', color: chartMode === 'historico' ? '#fff' : 'var(--color-bw-muted)', borderRadius: 0 }}>
+                  style={{ background: chartMode === 'historico' ? 'var(--color-bw-accent)' : 'transparent', color: chartMode === 'historico' ? 'var(--color-bw-black)' : 'var(--color-bw-muted)', borderRadius: 0 }}>
                   Históricos
                 </button>
               </div>

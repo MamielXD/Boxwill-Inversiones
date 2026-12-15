@@ -368,3 +368,70 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-bw-muted);
 }
+
+/* Vistas financieras: superficies neutras y color reservado para estados */
+.bw-finance-unified :is(
+  .text-blue-200, .text-blue-300, .text-blue-400, .text-blue-500,
+  .text-cyan-200, .text-cyan-300, .text-cyan-400,
+  .text-violet-300, .text-violet-400, .text-violet-500,
+  .text-purple-200, .text-purple-300, .text-purple-400,
+  .text-indigo-300, .text-indigo-400
+) {
+  color: var(--color-bw-secondary) !important;
+}
+
+.bw-finance-unified :is(.text-green-400, .text-green-500, .text-emerald-400) {
+  color: var(--color-green-400) !important;
+}
+
+.bw-finance-unified :is(.text-red-400, .text-red-500, .text-rose-400, .text-rose-500) {
+  color: var(--color-red-400) !important;
+}
+
+.bw-finance-unified :is(.text-amber-300, .text-amber-400, .text-orange-400, .text-yellow-300, .text-yellow-400, .text-yellow-500, .text-yellow-600) {
+  color: var(--color-amber-400) !important;
+}
+
+.bw-finance-unified :is(.bg-blue-600, .bg-cyan-700, .bg-violet-600, .bg-purple-600) {
+  background-color: var(--color-bw-accent) !important;
+  color: var(--color-bw-black) !important;
+}
+
+.bw-finance-unified :is(.bg-blue-600, .bg-cyan-700, .bg-violet-600, .bg-purple-600) svg {
+  color: inherit !important;
+}
+
+.bw-finance-unified [style*="139,92,246"],
+.bw-finance-unified [style*="34,211,238"],
+.bw-finance-unified [style*="59,130,246"],
+.bw-finance-unified [style*="234,88,12"],
+.bw-finance-unified [style*="168,85,247"],
+.bw-finance-unified [style*="124,58,237"],
+.bw-finance-unified [style*="#7c3aed"],
+.bw-finance-unified [style*="#6d28d9"],
+.bw-finance-unified [style*="#0891b2"],
+.bw-finance-unified [style*="#f59e0b"],
+.bw-finance-unified [style*="#2563eb"],
+.bw-finance-unified [style*="#059669"] {
+  background-color: var(--color-bw-surface) !important;
+  border-color: var(--color-bw-border) !important;
+}
+
+.bw-finance-unified [style*="linear-gradient"] {
+  background: var(--color-bw-accent) !important;
+}
+
+.bw-finance-unified [style*="#c4b5fd"] {
+  color: var(--color-bw-primary) !important;
+}
+
+.bw-finance-unified button[style*="#7c3aed"],
+.bw-finance-unified button[style*="#6d28d9"],
+.bw-finance-unified button[style*="#0891b2"],
+.bw-finance-unified button[style*="#f59e0b"],
+.bw-finance-unified button[style*="#2563eb"],
+.bw-finance-unified button[style*="#059669"] {
+  background: var(--color-bw-accent) !important;
+  border: 1px solid var(--color-bw-accent) !important;
+  color: var(--color-bw-black) !important;
+}

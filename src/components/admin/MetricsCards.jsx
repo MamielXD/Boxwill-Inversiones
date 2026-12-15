@@ -7,10 +7,6 @@ const S = {
     background: 'var(--color-bw-surface)',
     border: '1px solid var(--color-bw-border)',
   },
-  cardAccent: (color) => ({
-    background: 'var(--color-bw-surface)',
-    border: `1px solid ${color}`,
-  }),
   label: { color: 'var(--color-bw-muted)', fontSize: 'var(--text-bw-xs)' },
   subtext: { color: 'var(--color-bw-muted)', fontSize: '0.65rem' },
   divider: { borderTop: '1px solid var(--color-bw-border)' },
@@ -56,20 +52,20 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
         className="p-6 relative overflow-hidden"
         style={{
           background: 'var(--color-bw-surface)',
-          border: '1px solid rgba(217, 179, 70, 0.25)',
+          border: '1px solid var(--color-bw-border)',
         }}
       >
         <div className="relative">
-          {patrimonioData?.error && <p className="text-xs text-yellow-500 mb-3">No se pudo actualizar el patrimonio: {patrimonioData.error}</p>}
+          {patrimonioData?.error && <p className="text-xs text-amber-400 mb-3">No se pudo actualizar el patrimonio: {patrimonioData.error}</p>}
           <div className="flex items-center gap-3 mb-4">
             <div
               className="w-7 h-7 flex items-center justify-center"
-              style={{ background: 'rgba(217,179,70,0.12)', border: '1px solid rgba(217,179,70,0.2)' }}
+              style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border-strong)' }}
             >
-              <Crown size={14} className="text-yellow-500" />
+              <Crown size={14} style={{ color: 'var(--color-bw-accent)' }} />
             </div>
             <div>
-              <span className="text-sm font-semibold text-yellow-200">Patrimonio Total</span>
+              <span className="text-sm font-semibold" style={{ color: 'var(--color-bw-white)' }}>Patrimonio Total</span>
               <p className="text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>Net Worth (Activos − Pasivos)</p>
             </div>
           </div>
@@ -80,9 +76,9 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           >
             {patrimonioTotal.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
           </p>
-          {accionesValuationUnavailable && <p className="text-[10px] text-yellow-500 mb-2">Cotización o tipo de cambio de alguna acción no disponible; el total puede excluir esa posición.</p>}
+          {accionesValuationUnavailable && <p className="text-[10px] text-amber-400 mb-2">Cotización o tipo de cambio de alguna acción no disponible; el total puede excluir esa posición.</p>}
           {totalEsperado > 0 && (
-            <p className="text-xs text-yellow-600 mb-4">
+            <p className="text-xs text-amber-400 mb-4">
               + {totalEsperado.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })} por cobrar → Total potencial:{' '}
               {patrimonioConEsperado.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
             </p>
@@ -92,37 +88,37 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 mt-4 pt-4" style={S.divider}>
             <div>
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Cash (Banco)</p>
-              <p className={`text-sm font-bold ${saldoBanco >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>
+              <p className={`text-sm font-bold ${saldoBanco >= 0 ? '' : 'text-red-400'}`} style={saldoBanco >= 0 ? { color: 'var(--color-bw-primary)' } : {}}>
                 {saldoBanco.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Inversiones</p>
-              <p className="text-sm font-bold text-blue-400">
+              <p className="text-sm font-bold" style={{ color: 'var(--color-bw-primary)' }}>
                 {valorActualVivo.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Préstamos (x cobrar)</p>
-              <p className="text-sm font-bold text-emerald-400">
+              <p className="text-sm font-bold" style={{ color: 'var(--color-bw-primary)' }}>
                 {capitalEnCalle.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Inventario</p>
-              <p className="text-sm font-bold text-orange-400">
+              <p className="text-sm font-bold" style={{ color: 'var(--color-bw-primary)' }}>
                 {valorInventario.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Acciones y ETFs</p>
-              <p className="text-sm font-bold text-cyan-400">
+              <p className="text-sm font-bold" style={{ color: 'var(--color-bw-primary)' }}>
                 {accionesValuationUnavailable ? '—' : accionesCotizadas.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wider mb-1" style={S.label}>Esperados</p>
-              <p className="text-sm font-bold text-yellow-500">
+              <p className="text-sm font-bold" style={{ color: 'var(--color-bw-primary)' }}>
                 {totalEsperado.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </p>
             </div>
@@ -136,7 +132,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm" style={{ color: 'var(--color-bw-secondary)' }}>Patrimonio (Activos)</span>
-              <Wallet size={18} className="text-blue-500" />
+              <Wallet size={18} style={{ color: 'var(--color-bw-accent)' }} />
             </div>
             <p className="text-2xl font-bold" style={{ color: 'var(--color-bw-white)' }}>
               {valorActualVivo.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
@@ -163,7 +159,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm" style={{ color: 'var(--color-bw-secondary)' }}>Capital Recuperado</span>
-              <DollarSign size={18} className="text-blue-500" />
+              <DollarSign size={18} style={{ color: 'var(--color-bw-accent)' }} />
             </div>
             <p className="text-2xl font-bold" style={{ color: 'var(--color-bw-white)' }}>
               {((parseFloat(metrics.total_recuperado) || 0) - (parseFloat(metrics.total_rendimientos_cuenta) || 0)).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
@@ -172,20 +168,20 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           <div className="mt-3 pt-3 flex flex-col gap-1 text-[11px]" style={{ ...S.divider, color: 'var(--color-bw-muted)' }}>
             <div className="flex justify-between">
               <span>Ventas de capital:</span>
-              <span className="text-emerald-400">
+              <span className="text-green-400">
                 {((parseFloat(metrics.total_recuperado) || 0) - (parseFloat(metrics.total_dividendos) || 0)).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex justify-between">
               <span>Dividendos cobrados:</span>
-              <span className="text-emerald-400">
+              <span className="text-green-400">
                 +{(parseFloat(metrics.total_dividendos) || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </span>
             </div>
             {parseFloat(metrics.total_esperado || 0) > 0 && (
               <div className="flex justify-between mt-1 pt-1 font-medium" style={S.divider}>
                 <span>Por cobrar (Pendiente):</span>
-                <span className="text-yellow-500">
+                <span className="text-amber-400">
                   + {parseFloat(metrics.total_esperado).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
                 </span>
               </div>
@@ -196,25 +192,25 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
 
       {/* Métricas de rendimiento — fila 3 */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="p-6" style={S.cardAccent(esGanancia ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)')}>
+        <div className="p-6" style={S.card}>
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm" style={{ color: 'var(--color-bw-secondary)' }}>Ganancia Liquidada</span>
             {esGanancia
-              ? <TrendingUp size={18} className="text-green-500" />
-              : <TrendingDown size={18} className="text-red-500" />
+              ? <TrendingUp size={18} className="text-green-400" />
+              : <TrendingDown size={18} className="text-red-400" />
             }
           </div>
-          <p className={`text-2xl font-bold ${esGanancia ? 'text-green-500' : 'text-red-500'}`}>
+          <p className={`text-2xl font-bold ${esGanancia ? 'text-green-400' : 'text-red-400'}`}>
             {esGanancia ? '+' : ''}{gananciaLiquida.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
           </p>
           <div className="mt-3 pt-3 flex flex-col gap-1 text-[11px]" style={{ ...S.divider, color: 'var(--color-bw-muted)' }}>
             <div className="flex justify-between">
               <span>Ventas + Dividendos + Rendimientos:</span>
-              <span className="text-emerald-400">{(parseFloat(metrics.total_recuperado) || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
+              <span className="text-green-400">{(parseFloat(metrics.total_recuperado) || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
             </div>
             <div className="flex justify-between">
               <span>Intereses de préstamos:</span>
-              <span className="text-emerald-400">+{totalInteresRecibido.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
+              <span className="text-green-400">+{totalInteresRecibido.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
             </div>
             <div className="flex justify-between">
               <span>Costo lo vendido:</span>
@@ -232,20 +228,20 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
             </div>
             <div className="flex justify-between">
               <span>Nómina Dir. (Retirada):</span>
-              <span className="text-purple-400">-{parseFloat(metrics.total_nomina || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
+              <span className="text-red-400">-{parseFloat(metrics.total_nomina || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
             </div>
           </div>
         </div>
 
-        <div className="p-6" style={S.cardAccent(ganaAlBenchmark ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)')}>
+        <div className="p-6" style={S.card}>
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm" style={{ color: 'var(--color-bw-secondary)' }}>ROI Promedio % (Negocio)</span>
             {ganaAlBenchmark
               ? <CheckCircle2 size={18} className="text-green-400" />
-              : <AlertTriangle size={18} className={gananciaLiquida > 0 ? 'text-yellow-500' : 'text-red-500'} />
+              : <AlertTriangle size={18} className={gananciaLiquida > 0 ? 'text-amber-400' : 'text-red-400'} />
             }
           </div>
-          <p className={`text-2xl font-bold ${esGanancia ? 'text-green-500' : 'text-red-500'}`}>
+          <p className={`text-2xl font-bold ${esGanancia ? 'text-green-400' : 'text-red-400'}`}>
             {esGanancia ? '+' : ''}{roiReal.toFixed(2)}%
           </p>
           <div className="mt-3 pt-3 flex flex-col gap-1 text-[11px]" style={{ ...S.divider, color: 'var(--color-bw-muted)' }}>
@@ -255,7 +251,7 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
             </div>
             <div className="flex justify-between font-medium">
               <span>Diferencia vs Banco:</span>
-              <span className={ganaAlBenchmark ? 'text-green-400' : (gananciaLiquida > 0 ? 'text-yellow-500' : 'text-red-400')}>
+              <span className={ganaAlBenchmark ? 'text-green-400' : (gananciaLiquida > 0 ? 'text-amber-400' : 'text-red-400')}>
                 {ganaAlBenchmark ? '+' : ''}{(roiReal - tasaOportunidad).toFixed(2)}%
               </span>
             </div>
@@ -266,27 +262,27 @@ export default function MetricsCards({ metrics, tasaOportunidad, patrimonioData 
           </div>
         </div>
 
-        <div className="p-6" style={S.cardAccent(esGananciaBolsa ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)')}>
+        <div className="p-6" style={S.card}>
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm" style={{ color: 'var(--color-bw-secondary)' }}>Acciones en Bolsa</span>
             {esGananciaBolsa
-              ? <TrendingUp size={18} className="text-green-500" />
-              : <TrendingDown size={18} className="text-red-500" />
+              ? <TrendingUp size={18} className="text-green-400" />
+              : <TrendingDown size={18} className="text-red-400" />
             }
           </div>
-          <p className={`text-2xl font-bold ${esGananciaBolsa ? 'text-green-500' : 'text-red-500'}`}>
+          <p className={`text-2xl font-bold ${esGananciaBolsa ? 'text-green-400' : 'text-red-400'}`}>
             {esGananciaBolsa ? '+' : ''}{gananciaAccionesBolsa.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
           </p>
           <div className="mt-3 pt-3 flex flex-col gap-1 text-[11px] max-w-sm" style={{ ...S.divider, color: 'var(--color-bw-muted)' }}>
             <div className="flex justify-between">
               <span>Ganancia neta de ventas:</span>
-              <span className={gananciaVentasAccionesBolsa >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+              <span className={gananciaVentasAccionesBolsa >= 0 ? 'text-green-400' : 'text-red-400'}>
                 {gananciaVentasAccionesBolsa >= 0 ? '+' : ''}{gananciaVentasAccionesBolsa.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex justify-between">
               <span>Dividendos cobrados:</span>
-              <span className="text-emerald-400">+{dividendosAccionesBolsa.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
+              <span className="text-green-400">+{dividendosAccionesBolsa.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}</span>
             </div>
             <div className="flex justify-between">
               <span>Ratio dividendos/ventas:</span>

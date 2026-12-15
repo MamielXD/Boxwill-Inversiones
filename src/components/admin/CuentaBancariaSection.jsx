@@ -13,20 +13,15 @@ const S = {
 const API_URL = import.meta.env.PUBLIC_API_URL + '/cuenta.php';
 
 const TIPO_META = {
-  deposito:         { label: 'Depósito / Entrada',         icon: ArrowUpCircle,   color: 'text-blue-400',    borderColor: 'rgba(59,130,246,0.25)',  bg: 'rgba(59,130,246,0.05)',   sign: '+' },
-  retiro:           { label: 'Retiro / Inversión',          icon: ArrowDownCircle, color: 'text-orange-400',  borderColor: 'rgba(234,88,12,0.25)',   bg: 'rgba(234,88,12,0.05)',    sign: '-' },
-  rendimiento:      { label: 'Rendimiento / Ganancia',      icon: TrendingUp,      color: 'text-emerald-400', borderColor: 'rgba(16,185,129,0.25)', bg: 'rgba(16,185,129,0.05)',  sign: '+' },
-  interes_prestamo: { label: 'Interés / Mora Préstamo',     icon: TrendingUp,      color: 'text-emerald-400', borderColor: 'rgba(16,185,129,0.25)', bg: 'rgba(16,185,129,0.05)',  sign: '+' },
-  gasto:            { label: 'Gasto Op. / General',         icon: ArrowDownCircle, color: 'text-red-400',     borderColor: 'rgba(239,68,68,0.25)',   bg: 'rgba(239,68,68,0.05)',    sign: '-' },
-  nomina:           { label: 'Extracción Nómina',           icon: ArrowDownCircle, color: 'text-purple-400',  borderColor: 'rgba(168,85,247,0.25)', bg: 'rgba(168,85,247,0.05)',  sign: '-' },
-  ingreso_esperado: { label: 'Ingreso Esperado / En Cobro', icon: Clock,           color: 'text-yellow-400',  borderColor: 'rgba(234,179,8,0.25)',   bg: 'rgba(234,179,8,0.05)',    sign: '~' },
+  deposito: { label: 'Depósito / Entrada', icon: ArrowUpCircle, color: 'text-green-400', borderColor: 'var(--color-bw-border)', bg: 'var(--color-bw-raised)', sign: '+' },
+  retiro: { label: 'Retiro / Inversión', icon: ArrowDownCircle, color: 'text-red-400', borderColor: 'var(--color-bw-border)', bg: 'var(--color-bw-raised)', sign: '-' },
+  rendimiento: { label: 'Rendimiento / Ganancia', icon: TrendingUp, color: 'text-green-400', borderColor: 'var(--color-bw-border)', bg: 'var(--color-bw-raised)', sign: '+' },
+  interes_prestamo: { label: 'Interés / Mora Préstamo', icon: TrendingUp, color: 'text-green-400', borderColor: 'var(--color-bw-border)', bg: 'var(--color-bw-raised)', sign: '+' },
+  gasto: { label: 'Gasto Op. / General', icon: ArrowDownCircle, color: 'text-red-400', borderColor: 'var(--color-bw-border)', bg: 'var(--color-bw-raised)', sign: '-' },
+  nomina: { label: 'Extracción Nómina', icon: ArrowDownCircle, color: 'text-red-400', borderColor: 'var(--color-bw-border)', bg: 'var(--color-bw-raised)', sign: '-' },
+  ingreso_esperado: { label: 'Ingreso Esperado / En Cobro', icon: Clock, color: 'text-amber-400', borderColor: 'var(--color-bw-border)', bg: 'var(--color-bw-raised)', sign: '~' },
 };
 
-// Color del botón de guardar según tipo
-const SAVE_BG = {
-  deposito: '#2563eb', retiro: '#ea580c', gasto: '#dc2626',
-  ingreso_esperado: '#ca8a04', rendimiento: '#059669', interes_prestamo: '#059669', nomina: '#7c3aed',
-};
 
 export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onChanged }) {
   const skipAccountReload = useRef(false);
@@ -222,15 +217,15 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
 
 
   return (
-    <div className="mb-8">
+    <div className="mb-8 bw-finance-unified">
 
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
         <div className="flex items-center gap-3">
           {/* Icono — sin gradiente, cuadrado, borde técnico */}
           <div className="w-7 h-7 flex items-center justify-center"
-            style={{ background: 'rgba(34,211,238,0.08)', border: '1px solid rgba(34,211,238,0.2)' }}>
-            <Landmark size={14} className="text-cyan-400" />
+            style={{ background: 'var(--color-bw-raised)', border: '1px solid var(--color-bw-border-strong)' }}>
+            <Landmark size={14} style={{ color: 'var(--color-bw-accent)' }} />
           </div>
           <div>
             {editingConfig ? (
@@ -238,7 +233,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
                 value={configForm.nombre_banco}
                 onChange={e => setConfigForm({ ...configForm, nombre_banco: e.target.value })}
                 className="text-base font-bold outline-none"
-                style={{ background: 'transparent', color: 'var(--color-bw-white)', borderBottom: '1px solid #06b6d4' }}
+                style={{ background: 'transparent', color: 'var(--color-bw-white)', borderBottom: '1px solid var(--color-bw-border-strong)' }}
               />
             ) : (
               <h2 className="text-base font-bold" style={{ color: 'var(--color-bw-white)' }}>
@@ -251,7 +246,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
                   <div className="flex items-center gap-1">
                     <input type="number" step="0.01" min="0" max="100" value={configForm.tasa_rendimiento}
                       onChange={e => setConfigForm({ ...configForm, tasa_rendimiento: e.target.value })}
-                      className="w-16 text-xs text-cyan-400 px-1.5 py-0.5 outline-none"
+                      className="w-16 text-xs text-[var(--color-bw-secondary)] px-1.5 py-0.5 outline-none"
                       style={{ background: 'var(--color-bw-raised)', border: '1px solid rgba(34,211,238,0.3)', borderRadius: 0 }} />
                     <span className="text-xs mr-2" style={{ color: 'var(--color-bw-muted)' }}>% E.A.</span>
                   </div>
@@ -259,13 +254,13 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
                     <span className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>Salario:</span>
                     <input type="number" step="0.01" min="0" value={configForm.porcentaje_salario}
                       onChange={e => setConfigForm({ ...configForm, porcentaje_salario: e.target.value })}
-                      className="w-14 text-xs text-purple-400 px-1.5 py-0.5 outline-none"
+                      className="w-14 text-xs text-[var(--color-bw-secondary)] px-1.5 py-0.5 outline-none"
                       style={{ background: 'var(--color-bw-raised)', border: '1px solid rgba(168,85,247,0.3)', borderRadius: 0 }} />
                     <span className="text-xs" style={{ color: 'var(--color-bw-muted)' }}>% base util.</span>
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-cyan-400 font-medium">{tasa}% E.A. · Nómina al {metrics?.porcentaje_salario || 0}%</p>
+                <p className="text-xs text-[var(--color-bw-secondary)] font-medium">{tasa}% E.A. · Nómina al {metrics?.porcentaje_salario || 0}%</p>
               )}
               {editingConfig ? (
                 <div className="flex gap-1 ml-1">
@@ -275,7 +270,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
               ) : (
                 <button onClick={startEditConfig} title="Editar nombre y tasa"
                   style={{ color: 'var(--color-bw-muted)' }}
-                  onMouseEnter={e => e.currentTarget.style.color = '#06b6d4'}
+                  onMouseEnter={e => e.currentTarget.style.color = 'var(--color-bw-secondary)'}
                   onMouseLeave={e => e.currentTarget.style.color = 'var(--color-bw-muted)'}
                 >
                   <Settings size={13} />
@@ -418,8 +413,8 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
           </div>
           <div className="flex gap-2 mt-3">
             <button onClick={handleAdd} disabled={saving}
-              className="px-5 py-2 text-white text-sm font-medium transition-colors disabled:opacity-50"
-              style={{ background: SAVE_BG[showForm] || '#2563eb', borderRadius: 0 }}>
+              className="bw-btn-primary px-5 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+              >
               {saving ? 'Guardando...' : 'Guardar'}
             </button>
             <button onClick={() => setShowForm(null)} className="px-4 py-2 text-sm" style={{ color: 'var(--color-bw-muted)' }}>Cancelar</button>
@@ -435,7 +430,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
             <div className="col-span-2 lg:col-span-1 p-4" style={{ ...S.card, border: '1px solid rgba(34,211,238,0.2)' }}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Saldo Actual</p>
-              <p className={`text-2xl font-bold ${saldo >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>{formatAmount(saldo)}</p>
+              <p className={`text-2xl font-bold ${saldo >= 0 ? 'text-[var(--color-bw-secondary)]' : 'text-red-400'}`}>{formatAmount(saldo)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Balance disponible</p>
               {parseFloat(metrics?.total_esperado || 0) > 0 && (
                 <p className="text-[10px] mt-0.5" style={{ color: 'var(--color-bw-muted)' }}>
@@ -445,17 +440,17 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
             </div>
             <div className="p-4" style={S.card}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Renta / Mes</p>
-              <p className="text-lg font-bold text-emerald-400">{formatAmount(metrics?.rendimiento_mensual_proyectado)}</p>
+              <p className="text-lg font-bold text-green-400">{formatAmount(metrics?.rendimiento_mensual_proyectado)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Proyectado al {tasa}%</p>
             </div>
             <div className="p-4" style={S.card}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Renta / Año</p>
-              <p className="text-lg font-bold text-emerald-400">{formatAmount(metrics?.rendimiento_anual_proyectado)}</p>
+              <p className="text-lg font-bold text-green-400">{formatAmount(metrics?.rendimiento_anual_proyectado)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Si no mueves nada</p>
             </div>
             <div className="p-4" style={S.card}>
               <p className="text-xs mb-1" style={{ color: 'var(--color-bw-muted)' }}>Interés Producido</p>
-              <p className="text-lg font-bold text-emerald-400">{formatAmount(metrics?.total_rendimientos)}</p>
+              <p className="text-lg font-bold text-green-400">{formatAmount(metrics?.total_rendimientos)}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--color-bw-muted)' }}>Beneficio en efectivo</p>
             </div>
           </div>
@@ -464,8 +459,8 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
           {moneda === 'COP' && <div className="p-4 mb-6" style={{ ...S.card, border: '1px solid rgba(168,85,247,0.2)' }}>
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="flex-1">
-                <p className="text-xs font-medium mb-1 text-purple-300">Cálculo Nómina Directiva (Mes Actual)</p>
-                <p className="text-2xl font-bold text-purple-400 mb-2">
+                <p className="text-xs font-medium mb-1 text-[var(--color-bw-secondary)]">Cálculo Nómina Directiva (Mes Actual)</p>
+                <p className="text-2xl font-bold" style={{ color: 'var(--color-bw-primary)' }}>
                   {formatAmount(nominaDisponible)} <span className="text-xs font-normal" style={{ color: 'var(--color-bw-muted)' }}>disponible para retirar</span>
                 </p>
                 <div className="flex flex-wrap items-center gap-4 text-[11px] p-3 mt-2"
@@ -496,7 +491,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
                   <div className="w-px h-6 hidden sm:block" style={{ background: 'var(--color-bw-border)' }} />
                   <div className="flex flex-col">
                     <span>Abonado mes:</span>
-                    <span className="font-semibold text-purple-400">{formatAmount(nominaYaPagada)}</span>
+                    <span className="font-semibold text-red-400">{formatAmount(nominaYaPagada)}</span>
                   </div>
                   <div className="w-px h-6 hidden sm:block" style={{ background: 'var(--color-bw-border)' }} />
                   <div className="flex flex-col">
@@ -524,13 +519,13 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
               <div className="px-4 py-3 flex items-center justify-between" style={S.divider}>
                 <span className="text-sm font-medium" style={{ color: 'var(--color-bw-white)' }}>Extracto</span>
                 <div className="flex gap-4 text-xs flex-wrap" style={{ color: 'var(--color-bw-muted)' }}>
-                  <span className="text-blue-400 flex items-center gap-1"><ArrowUp size={10} /> {formatAmount(metrics?.total_depositos)}</span>
-                  <span className="text-emerald-400 flex items-center gap-1"><TrendingUp size={10} /> {formatAmount(metrics?.total_rendimientos)}</span>
-                  <span className="text-orange-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_retiros)}</span>
+                  <span className="text-green-400 flex items-center gap-1"><ArrowUp size={10} /> {formatAmount(metrics?.total_depositos)}</span>
+                  <span className="text-green-400 flex items-center gap-1"><TrendingUp size={10} /> {formatAmount(metrics?.total_rendimientos)}</span>
+                  <span className="text-red-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_retiros)}</span>
                   <span className="text-red-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_gastos)}</span>
-                  <span className="text-purple-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_nomina)}</span>
+                  <span className="text-red-400 flex items-center gap-1"><ArrowDown size={10} /> {formatAmount(metrics?.total_nomina)}</span>
                   {parseFloat(metrics?.total_esperado || 0) > 0 && (
-                    <span className="text-yellow-400 flex items-center gap-1"><Clock size={10} /> {formatAmount(metrics?.total_esperado)}</span>
+                    <span className="text-amber-400 flex items-center gap-1"><Clock size={10} /> {formatAmount(metrics?.total_esperado)}</span>
                   )}
                 </div>
               </div>
@@ -596,7 +591,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
                             <div className={`text-sm font-medium ${t.color} flex items-center gap-2`}>
                               {t.label}
                               {isEsperado && (
-                                <span className="text-[9px] text-yellow-500 px-1.5 py-0.5 uppercase tracking-wider"
+                                <span className="text-[9px] text-amber-400 px-1.5 py-0.5 uppercase tracking-wider"
                                   style={{ background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.3)' }}>
                                   Pendiente
                                 </span>
@@ -613,7 +608,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className={`font-bold text-sm ${m.tipo === 'retiro' ? 'text-orange-400' : isEsperado ? 'text-yellow-400 opacity-70' : t.color}`}>
+                          <span className={`font-bold text-sm ${m.tipo === 'retiro' ? 'text-red-400' : isEsperado ? 'text-amber-400 opacity-70' : t.color}`}>
                             {t.sign}{formatAmount(m.monto)}
                           </span>
                           {isEsperado && (
@@ -623,7 +618,7 @@ export default function CuentaBancariaSection({ onTasaChange, globalMetrics, onC
                             </button>
                           )}
                           <button onClick={() => { startEditMov(m); setConvertingId(null); }}
-                            className="opacity-0 group-hover:opacity-100 transition-all hover:text-blue-400"
+                            className="opacity-0 group-hover:opacity-100 transition-all hover:text-[var(--color-bw-secondary)]"
                             style={{ color: 'var(--color-bw-muted)' }}><Edit2 size={13} /></button>
                           <button onClick={() => handleDelete(m.id)}
                             className="opacity-0 group-hover:opacity-100 transition-all hover:text-red-500"

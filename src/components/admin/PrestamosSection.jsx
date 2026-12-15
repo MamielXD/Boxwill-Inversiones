@@ -501,7 +501,7 @@ export default function PrestamosSection({ onChanged }) {
   const selectedClienteObj = clienteFilter ? clientes.find((c) => String(c.id) === String(clienteFilter)) : null;
 
   return (
-    <div className="mb-8">
+    <div className="mb-8 bw-finance-unified">
       {editingPrestamo && (
         <EditPrestamoModal
           prestamo={editingPrestamo}
