@@ -1,5 +1,6 @@
 import React from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Edit2, Trash2 } from 'lucide-react';
 
 const money = value => Number(value || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
 const number = value => Number(value || 0);
@@ -27,21 +28,23 @@ function getStockAnalysis(markets = []) {
   const positions = [];
   markets.forEach(market => {
     const holdings = new Map();
-    const trades = [...(market.operaciones || [])].sort((a, b) => `${a.fecha}-${a.id}`.localeCompare(`${b.fecha}-${b.id}`));
+    const trades = [...(market.operaciones || [])].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || number(a.id) - number(b.id));
     trades.forEach(trade => {
       const key = `${trade.account_id}:${trade.simbolo}:${trade.moneda}`;
-      const holding = holdings.get(key) || { quantity: 0, costCop: 0 };
+      const holding = holdings.get(key) || { quantity: 0, costCop: 0, purchaseDate: null };
       const quantity = number(trade.cantidad);
       const amount = number(trade.monto_cop);
       if (trade.tipo === 'compra') {
+        if (holding.quantity <= 0) holding.purchaseDate = trade.fecha;
         holding.quantity += quantity;
         holding.costCop += amount;
       } else if (holding.quantity > 0 && quantity > 0) {
         const cost = holding.costCop * Math.min(1, quantity / holding.quantity);
         const result = amount - cost;
-        sales.push({ id: `stock-${trade.id}`, nombre: `${trade.empresa || trade.simbolo} (${trade.simbolo})`, fecha: '', fecha_venta: trade.fecha, cost, value: amount, result, roi: cost ? result / cost * 100 : 0, stock: true });
+        sales.push({ id: `stock-${trade.id}`, nombre: `${trade.empresa || trade.simbolo} (${trade.simbolo})`, fecha: holding.purchaseDate || '', fecha_venta: trade.fecha, cost, value: amount, result, roi: cost ? result / cost * 100 : 0, stock: true, source: 'market' });
         holding.quantity -= quantity;
         holding.costCop -= cost;
+        if (holding.quantity <= 0.00000001) holding.purchaseDate = null;
       }
       holdings.set(key, holding);
     });
@@ -56,13 +59,13 @@ function getStockAnalysis(markets = []) {
   return { sales, positions };
 }
 
-export default function PortfolioAnalysis({ rows = [], metrics, mode = 'activo' }) {
-  const isHistorical = mode === 'historico';
+export default function PortfolioAnalysis({ rows = [], metrics, mode = 'activo', onEdit, onDelete, onGoStocks }) {
+  const isHistorical = mode === 'historico' || mode === 'liquidaciones';
   const stock = getStockAnalysis(metrics?.acciones_mercados);
   const investments = rows.filter(row => row.estado === (isHistorical ? 'vendido' : 'activo'))
-    .map(row => ({ ...row, ...getInvestmentMetrics(row) }));
+    .map(row => ({ ...row, ...getInvestmentMetrics(row), source: 'investment' }));
   const legacyStocks = (metrics?.acciones_legacy || []).filter(row => row.estado === (isHistorical ? 'vendido' : 'activo'))
-    .map(row => ({ ...row, ...getInvestmentMetrics(row), stock: true }));
+    .map(row => ({ ...row, ...getInvestmentMetrics(row), stock: true, source: 'legacy' }));
   const combined = [...investments, ...legacyStocks, ...(isHistorical ? stock.sales : stock.positions)];
   const totalCost = combined.reduce((sum, row) => sum + row.cost, 0);
   const totalResult = combined.reduce((sum, row) => sum + row.result, 0);
@@ -71,6 +74,27 @@ export default function PortfolioAnalysis({ rows = [], metrics, mode = 'activo' 
     ? [...combined].sort((a, b) => String(a.fecha_venta || '').localeCompare(String(b.fecha_venta || '')))
     : [...combined].sort((a, b) => b.cost - a.cost).slice(0, 12))
     .map(row => ({ nombre: row.nombre, costo: row.cost, resultado: row.result, valor: row.value }));
+
+  if (isHistorical && mode === 'liquidaciones') {
+    if (!combined.length) return <div className="p-6 text-center text-sm" style={{ background: 'var(--color-bw-surface)', border: '1px solid var(--color-bw-border)', color: 'var(--color-bw-muted)' }}>Aún no hay inversiones cerradas para mostrar.</div>;
+    return <div className="overflow-x-auto" style={{ border: '1px solid var(--color-bw-border)' }}>
+      <table className="min-w-full text-sm">
+        <thead style={{ background: 'var(--color-bw-raised)' }}><tr>{['Inversión', 'Compra', 'Venta', 'Costo', 'Valor de salida', 'Resultado', 'ROI', 'Acciones'].map((label, index) => <th key={label} className={`px-3 py-3 text-[10px] uppercase ${index === 0 ? 'text-left' : index === 7 ? 'text-center' : 'text-right'}`} style={{ color: 'var(--color-bw-muted)', letterSpacing: 'var(--tracking-bw-wide)' }}>{label}</th>)}</tr></thead>
+        <tbody>{[...combined].sort((a, b) => String(b.fecha_venta || '').localeCompare(String(a.fecha_venta || ''))).map(row => <tr key={row.id} className="transition-colors" style={{ borderTop: '1px solid var(--color-bw-border)' }} onMouseEnter={event => { event.currentTarget.style.background = 'var(--color-bw-raised)'; }} onMouseLeave={event => { event.currentTarget.style.background = 'transparent'; }}>
+          <td className="px-3 py-3 font-medium" style={{ color: 'var(--color-bw-white)' }}>{row.nombre}{row.stock && <span className="ml-2 text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>BOLSA</span>}</td>
+          <td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{row.fecha || '—'}</td>
+          <td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{row.fecha_venta || '—'}</td>
+          <td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{money(row.cost)}</td>
+          <td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{money(row.value)}</td>
+          <td className={`px-3 py-3 text-right font-semibold ${row.result >= 0 ? 'text-green-400' : 'text-red-400'}`}>{row.result >= 0 ? '+' : ''}{money(row.result)}</td>
+          <td className={`px-3 py-3 text-right font-medium ${row.roi >= 0 ? 'text-green-400' : 'text-red-400'}`}>{row.roi >= 0 ? '+' : ''}{row.roi.toFixed(1)}%</td>
+          <td className="px-3 py-3"><div className="flex items-center justify-center gap-2">
+            {row.source !== 'market' ? <><button onClick={() => onEdit?.(row)} title="Editar inversión" aria-label={`Editar ${row.nombre}`} className="text-blue-400 hover:text-blue-300"><Edit2 size={15} /></button><button onClick={() => onDelete?.(row.id)} title="Eliminar inversión" aria-label={`Eliminar ${row.nombre}`} className="text-red-400 hover:text-red-300"><Trash2 size={15} /></button></> : <button onClick={onGoStocks} className="text-xs underline" style={{ color: 'var(--color-bw-secondary)' }}>Operaciones</button>}
+          </div></td>
+        </tr>)}</tbody>
+      </table>
+    </div>;
+  }
 
   return <div className="mt-6 space-y-6">
     <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
@@ -101,14 +125,6 @@ export default function PortfolioAnalysis({ rows = [], metrics, mode = 'activo' 
         </ResponsiveContainer>
       </div>
 
-      {isHistorical && <div className="overflow-x-auto" style={{ border: '1px solid var(--color-bw-border)' }}>
-        <table className="min-w-full text-sm">
-          <thead style={{ background: 'var(--color-bw-raised)' }}><tr>{['Inversión', 'Compra', 'Venta', 'Costo', 'Venta + dividendos', 'Resultado', 'ROI'].map(label => <th key={label} className="px-3 py-3 text-right text-[10px] uppercase first:text-left" style={{ color: 'var(--color-bw-muted)' }}>{label}</th>)}</tr></thead>
-          <tbody>{[...combined].sort((a, b) => String(b.fecha_venta || '').localeCompare(String(a.fecha_venta || ''))).map(row => <tr key={row.id} style={{ borderTop: '1px solid var(--color-bw-border)' }}>
-            <td className="px-3 py-3 font-medium" style={{ color: 'var(--color-bw-white)' }}>{row.nombre}{row.stock && <span className="ml-2 text-[10px]" style={{ color: 'var(--color-bw-muted)' }}>BOLSA</span>}</td><td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{row.fecha || '—'}</td><td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{row.fecha_venta || '—'}</td><td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{money(row.cost)}</td><td className="px-3 py-3 text-right" style={{ color: 'var(--color-bw-secondary)' }}>{money(row.value)}</td><td className="px-3 py-3 text-right font-semibold" style={{ color: row.result >= 0 ? 'var(--color-bw-accent)' : 'var(--color-bw-secondary)' }}>{row.result >= 0 ? '+' : ''}{money(row.result)}</td><td className="px-3 py-3 text-right" style={{ color: row.roi >= 0 ? 'var(--color-bw-accent)' : 'var(--color-bw-secondary)' }}>{row.roi.toFixed(1)}%</td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
     </>}
   </div>;
 }

@@ -374,7 +374,9 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
   }
 
   const generalPortfolioRows = rows.filter(r => r.categoria !== 'Acciones en Bolsa');
-  const hasSoldInvestments = generalPortfolioRows.some(r => r.estado === 'vendido');
+  const hasSoldInvestments = generalPortfolioRows.some(r => r.estado === 'vendido')
+    || (metrics?.acciones_legacy || []).some(r => r.estado === 'vendido')
+    || (metrics?.acciones_mercados || []).some(market => (market.operaciones || []).some(operation => operation.tipo === 'venta'));
   const orderedSections = SECTION_DEFS
     .map((section, index) => [
       section.key,
@@ -700,63 +702,8 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
 
         {/* Inversiones liquidadas */}
         {currentSection === 'vendidos' && hasSoldInvestments && renderSection('vendidos', 'Inversiones Liquidadas (Vendidas)',
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead style={{ background: 'var(--color-bw-raised)' }}>
-                <tr>
-                  {['Activo', 'Costo', 'Venta / Flujo', 'Retorno', 'Rendimiento', 'Acciones'].map((h, i) => (
-                    <th key={i} className={`py-3 px-4 text-xs font-medium uppercase ${i === 0 ? 'text-left' : i === 5 ? 'text-center' : 'text-right'}`}
-                      style={{ color: 'var(--color-bw-muted)', letterSpacing: 'var(--tracking-bw-wide)' }}>
-                      {h}
-                    </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {generalPortfolioRows.filter(r => r.estado === 'vendido').map(r => {
-                      const m = calcularMétricasRow(r);
-                      const pierdeVsBench = m.eaPercent < tasaOportunidad && m.ganancia > 0;
-                      return (
-                        <tr key={r.id} className="transition-colors" style={{ borderBottom: '1px solid var(--color-bw-border)' }}
-                          onMouseEnter={e => e.currentTarget.style.background = 'var(--color-bw-raised)'}
-                          onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                        >
-                          <td className="py-4 px-4">
-                            <div className="font-medium" style={{ color: 'var(--color-bw-white)' }}>{r.nombre}</div>
-                            <div className="text-[10px] mt-0.5" style={{ color: 'var(--color-bw-muted)' }}>{r.fecha} • {r.fecha_venta}</div>
-                          </td>
-                          <td className="py-4 px-4 text-right" style={{ color: 'var(--color-bw-secondary)' }}>
-                            {m.costoTotal.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
-                          </td>
-                          <td className="py-4 px-4 text-right" style={{ color: 'var(--color-bw-white)' }}>
-                            {parseFloat(r.precio_venta || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
-                          </td>
-                          <td className="py-4 px-4 text-right">
-                            <span className={`font-bold ${m.ganancia >= 0 ? 'text-green-500' : 'text-red-500'}`}>
-                              {m.ganancia >= 0 ? '+' : ''}{m.ganancia.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 })}
-                            </span>
-                          </td>
-                          <td className="py-4 px-4 text-right">
-                            <div className="flex flex-col items-end">
-                              <span className={`font-bold ${m.roi >= 0 ? 'text-green-400' : 'text-red-500'}`}>
-                                {m.roi >= 0 ? '+' : ''}{m.roi.toFixed(1)}% ROI
-                              </span>
-                              <span className={`text-[10px] font-medium uppercase ${pierdeVsBench ? 'text-yellow-500' : 'text-gray-500'}`}>
-                                {m.usaEM ? (m.emPercent > 999 ? 'Extremo' : `${m.emPercent.toFixed(1)}% EM`) : `${m.eaPercent.toFixed(1)}% EA`}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-4 px-4">
-                            <div className="flex items-center justify-center gap-2">
-                              <button onClick={() => setEditingRow(r)} className="text-blue-500 hover:text-blue-400 transition-colors"><Edit2 size={15} /></button>
-                              <button onClick={() => handleDelete(r.id)} className="text-red-500 hover:text-red-400 transition-colors"><Trash2 size={15} /></button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+          <div className="space-y-6">
+                <PortfolioAnalysis rows={generalPortfolioRows} metrics={metrics} mode="liquidaciones" onEdit={setEditingRow} onDelete={handleDelete} onGoStocks={() => setActiveSection('acciones_usa')} />
 
                 {/* Análisis de desempeño */}
                 <div className="p-6" style={{ borderTop: '1px solid var(--color-bw-border)', background: 'var(--color-bw-raised)' }}>
