@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { getLocalDateInput } from '../../utils/localDate';
 import MetricsCards from './MetricsCards';
 import DistributionChart from './DistributionChart';
-import EvolutionChart from './EvolutionChart';
+import PortfolioAnalysis from './PortfolioAnalysis';
 import EditModal from './EditModal';
 import PortfolioInvestmentForm from './PortfolioInvestmentForm';
 import SellInvestmentModal from './SellInvestmentModal';
@@ -76,10 +76,14 @@ function useInversiones() {
       if (!res.ok) throw new Error(data.error || 'Error al cargar métricas');
 
       try {
-        const accionesRes = await fetch(`${ACCIONES_API}?mercado=todos&cache_only=1`, { credentials: 'include' });
-        const accionesData = await accionesRes.json();
+        const [accionesRes, legacyRes] = await Promise.all([
+          fetch(`${ACCIONES_API}?mercado=todos&cache_only=1`, { credentials: 'include' }),
+          fetch(`${API_URL}?action=acciones_legacy`, { credentials: 'include' }),
+        ]);
+        const [accionesData, legacyRows] = await Promise.all([accionesRes.json(), legacyRes.json()]);
         if (accionesRes.ok) {
           const markets = ['usa', 'colombia', 'europa'].map(market => accionesData[market] || {});
+          data.acciones_mercados = markets;
           const appendStockMetrics = (items, field) => {
             const values = markets.map(market => market[field]);
             if (!values.every(value => value != null && Number.isFinite(Number(value)))) return items;
@@ -92,6 +96,7 @@ function useInversiones() {
           data.distribucion = appendStockMetrics(data.distribucion || [], 'costo_base');
           data.distribucion_activa = appendStockMetrics(data.distribucion_activa || [], 'valor_mercado_cop');
         }
+        if (legacyRes.ok && Array.isArray(legacyRows)) data.acciones_legacy = legacyRows.filter(row => !row.migracion_id);
       } catch (accionesError) {
         console.error('Error al cargar valoración de acciones para el análisis:', accionesError);
       }
@@ -680,10 +685,8 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {metrics && <DistributionChart data={chartMode === 'activo' ? metrics.distribucion_activa : metrics.distribucion} />}
-              {metrics && <EvolutionChart data={chartMode === 'activo' ? metrics.evolucion_activa : metrics.evolucion} />}
-            </div>
+            {chartMode === 'activo' && metrics && <DistributionChart data={metrics.distribucion_activa} />}
+            {metrics && <PortfolioAnalysis rows={rows} metrics={metrics} mode={chartMode} />}
           </div>
         )}
 
