@@ -212,7 +212,7 @@ export default function AdminPanel({ onLogout, userId, initPrefs }) {
   const { items: inventarioItems, fetchItems: fetchInventarioItems } = useInventarioItems();
   const { data: patrimonioData, fetchPatrimonio } = usePatrimonioData();
   const [showSold, setShowSold] = useState(false);
-  const [tasaOportunidad, setTasaOportunidad] = useState(8.0);
+  const [tasaOportunidad, setTasaOportunidad] = useState(9.35);
   const today = getLocalDateInput();
 
   const [editingRow, setEditingRow] = useState(null);
